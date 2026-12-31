@@ -27,12 +27,26 @@ It also remembers roads: each block's usual time for you, so one slow light by y
 iPhones don't allow drawing over other apps, except a small floating video window, which speedometer apps already use over maps. We can't read Google's or Waze's route. In 12 test trips Apple matched Google's whole route on about 6, so the card can count to a different turn. The route picker is there to fix that by hand.
 Who it's for and whether anyone pays: r29 in the research folder. Short version: no proof anyone would pay yet.
 
+## Rules from the Dec 31 outside review (code 6/10, design 7.5/10 before these fixes)
+- Never show a guessed time. Until Apple has timed the road, the sign shows miles and "Timing...".
+- Under 3 minutes, count in halves and round down.
+- If the other maps app goes another way twice in 5 minutes, say "Different route" instead of counting to the wrong turn.
+- Straight past a turn: noticed in about 5 s (was 8).
+- Open the other maps app only once the sign is really floating; if it can't float, say so.
+- Trips end by themselves after arriving or parking. Learning is saved at every turn.
+- `Phone` (Driving.swift) holds calls the lock screen widget isn't allowed to make.
+
+## How much accuracy is left (`turnsim limit`)
+A helper that knows the exact traffic, every light's average wait and the driver's habit, but not the future, still misses by 16-18 s at 2 min and 13-14 s at 1 min. We're at 21-22 and 16-17. Asking Apple for traffic sooner when the pace suddenly changes was tried and made no difference. Real drives are the next step, not more tuning.
+
 ## Not done
-1. On a phone: this Mac has no Xcode. Easiest is a free cloud Mac build from a private GitHub repo, installed with a free tool and reinstalled every 7 days. A parent's $99/yr account and TestFlight avoids that. Not published anywhere yet.
-2. First iPhone compile. The recipe is ready (`iphone/project.yml`, `.github/workflows/iphone.yml`) but has never been run, so expect a fix or two. No app icon yet.
-3. Real drives with a passenger holding the phone. Under 18, California bans drivers from using a phone even hands-free (Vehicle Code 23124).
-4. A frontage road about 30 m from the freeway looks the same to GPS.
-5. Before giving it to anyone: Apple's terms (r21, r22) need a "sole risk" notice and Apple's map on screen, and don't allow charging just for map access. Pick a new name too; other timers already use "Turn Timer". `routes/` holds Apple data for testing only.
+1. Nothing has run on a real iPhone yet: floating sign, lock screen countdown, GPS, voice, background.
+2. Real drives with a passenger holding the phone. Under 18, California bans drivers from using a phone even hands-free (Vehicle Code 23124).
+3. A frontage road about 30 m from the freeway looks the same to GPS.
+4. Before giving it to anyone: Apple's terms (r21, r22) need a "sole risk" notice and Apple's map on screen, and don't allow charging just for map access. Pick a new name too; other timers already use "Turn Timer". `routes/` holds Apple data for testing only.
+
+## iPhone build
+Private project AndrewG123654/TurnTimer. `gh workflow run iphone.yml`, then `gh run download` gives an unsigned `TurnTimer.ipa`. Install it with a free Apple ID (lasts 7 days) or through a parent's $99/yr account.
 
 ## Run it
 `swift build -c release`, then:

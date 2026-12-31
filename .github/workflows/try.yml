@@ -1,0 +1,30 @@
+# Runs the app in a simulated iPhone and takes pictures: the practice drive, then what's left on screen after leaving the app.
+name: Try it
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen && cd iphone && xcodegen generate
+      - run: xcodebuild -project iphone/TurnTimer.xcodeproj -scheme TurnTimer -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath out ONLY_ACTIVE_ARCH=NO ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build | grep -E "error|BUILD"
+      - name: Drive
+        run: |
+          mkdir shots
+          D=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro \(" | tail -1 | grep -oE "[0-9A-F-]{36}"); xcrun simctl list devices | grep $D
+          xcrun simctl boot $D; xcrun simctl bootstatus $D -b > /dev/null
+          xcrun simctl install $D out/Build/Products/Release-iphonesimulator/TurnTimer.app
+          I=com.turntimer.personal.TurnTimer
+          xcrun simctl privacy $D grant location $I; xcrun simctl location $D set 34.0720,-118.3577
+          shot() { xcrun simctl io $D screenshot shots/$1.png > /dev/null 2>&1; }
+          xcrun simctl launch $D $I; sleep 12; shot 1-start; xcrun simctl terminate $D $I
+          xcrun simctl launch --console-pty $D $I --demo > shots/log.txt 2>&1 &
+          for n in 2 3 4 5; do sleep 9; shot $n-drive; done
+          xcrun simctl launch $D com.apple.Preferences; sleep 5; shot 6-left; sleep 8; shot 7-left-later
+          xcrun simctl spawn $D launchctl list | grep turntimer || echo "app not running"
+          cp ~/Library/Logs/DiagnosticReports/*TurnTimer* shots/ 2>/dev/null || echo "no crash reports"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: shots, path: shots, retention-days: 7 }

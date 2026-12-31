@@ -9,3 +9,4 @@ rush-hour/
 iphone/*.xcodeproj
 iphone/Info.plist
 iphone/Widget-Info.plist
+iphone/build/
