@@ -127,7 +127,7 @@ struct LiveMap: View {
             }
             Annotation("", coordinate: at(here)) { Puck(lost: t.stale && !t.arrived) }
         }
-        .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: true))
+        .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: true)).mapControls {}                    // no compass: the map already turns with you
         .onAppear { follow() }.onChange(of: here) {
             // Glide for about as long as the next position takes to arrive. A longer glide never finishes, and the map falls behind the car.
             let gap = Date().timeIntervalSince(moved); moved = Date()

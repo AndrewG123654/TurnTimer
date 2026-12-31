@@ -40,7 +40,7 @@ Who it's for and whether anyone pays: r29 in the research folder. Short version:
 A helper that knows the exact traffic, every light's average wait and the driver's habit, but not the future, still misses by 16-18 s at 2 min and 13-14 s at 1 min. We're at 21-22 and 16-17. Asking Apple for traffic sooner when the pace suddenly changes was tried and made no difference. Real drives are the next step, not more tuning.
 
 ## Not done
-1. Nothing has run on a real iPhone yet: floating sign, lock screen countdown, GPS, voice, background.
+1. Nothing has run on a real iPhone yet. In a simulated iPhone 17 Pro (Dec 31, `gh workflow run try.yml`, then download `shots`): start page, practice drive and the Dynamic Island countdown work, and it keeps counting in other apps. The floating sign, real GPS, voice and the lock screen picture are untested.
 2. Real drives with a passenger holding the phone. Under 18, California bans drivers from using a phone even hands-free (Vehicle Code 23124).
 3. A frontage road about 30 m from the freeway looks the same to GPS.
 4. Before giving it to anyone: Apple's terms (r21, r22) need a "sole risk" notice and Apple's map on screen, and don't allow charging just for map access. Pick a new name too; other timers already use "Turn Timer". `routes/` holds Apple data for testing only.
