@@ -4,7 +4,7 @@ on: workflow_dispatch
 permissions: { contents: read }
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26                # same Swift version as the Mac it's written on
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

@@ -128,7 +128,13 @@ public final class TurnEngine {
     public func refreshCurrent(from at: Double, seconds: Double, near: (to: Double, seconds: Double)? = nil) {
         let i = index, whole = route.ends[i] - route.start(of: i), left = route.ends[i] - at
         guard seconds > 0, left > 0, at >= route.start(of: i) - 12, whole > 0 else { return }
-        live = (i, left, seconds, near.flatMap { $0.to > at + 50 && $0.to < route.ends[i] - 50 && $0.seconds > 0 && $0.seconds < seconds ? $0 : nil })
+        var close = near
+        if let n = near {
+            let inside: Bool = n.to > at + 50 && n.to < route.ends[i] - 50
+            let sensible: Bool = n.seconds > 0 && n.seconds < seconds
+            if !inside || !sensible { close = nil }
+        }
+        live = (stretch: i, left: left, seconds: seconds, near: close)
         // Traffic changed a lot since we set out. That's the road, not the driver, so don't learn from this stretch.
         let was = route.stretches[i].seconds * left / whole
         if was > 90 || seconds > 90, abs(log(seconds / max(was, 1))) > 0.3 { clean = false }
