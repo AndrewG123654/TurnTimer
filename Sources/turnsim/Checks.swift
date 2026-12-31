@@ -1,0 +1,192 @@
+import Foundation
+import TurnCore
+
+enum Checks {
+    static var failed = 0
+    static func ok(_ name: String, _ pass: Bool, _ detail: String = "") {
+        print(pass ? "PASS" : "FAIL", name, detail); if !pass { failed += 1 }
+    }
+    static func mean(_ a: [Double]) -> Double { a.isEmpty ? .nan : a.reduce(0, +) / Double(a.count) }
+
+    /// How far off the shown time was, sampled when the turn was truly 5, 2 and 1 minutes away.
+    static func misses(_ r: Route, _ d: Drive, _ learner: Learner) -> [Int: [(ours: Double, bySpeed: Double)]] {
+        let e = TurnEngine(route: r, learner: learner); var out: [Int: [(Double, Double)]] = [:]
+        for f in d.fixes {
+            let i = e.update(f), left = d.turnTimes[i.stretch] - f.time
+            for mark in [300, 120, 60] where Int(left) == mark {
+                out[mark, default: []].append((abs(i.seconds - left), abs(min(i.meters / max(f.speed, 1), 3600) - left)))
+            }
+        }
+        return out.mapValues { $0.map { (ours: $0.0, bySpeed: $0.1) } }
+    }
+
+    static func run(_ routes: [Route]) {
+        guard routes.count == 2 else { print("Run `turnsim fetch` first."); exit(1) }
+        let r = routes[0], me = Driver()
+
+        // 1. Learning: 12 practice drives, then 40 new ones.
+        var learned = Learner()
+        for seed in 1...12 { for q in routes {
+            let e = TurnEngine(route: q, learner: learned); for f in Drive(q, me, seed: seed).fixes { e.update(f) }; learned = e.learner
+        } }
+        print(String(format: "Learned: freeway %.2f (real habit %.2f), street %.2f (real habit %.2f)",
+                     learned.ratio(.freeway), me.freeway, learned.ratio(.street), me.street))
+        ok("learns freeway habit", abs(learned.ratio(.freeway) - me.freeway) < 0.05)
+        ok("learns street habit", abs(learned.ratio(.street) - me.street) < 0.06)
+        var plain: [Int: [Double]] = [:], ours: [Int: [Double]] = [:], speed: [Int: [Double]] = [:]
+        for seed in 101...140 { for q in routes {
+            let d = Drive(q, me, seed: seed)
+            for (k, v) in misses(q, d, Learner()) { plain[k, default: []] += v.map(\.ours); speed[k, default: []] += v.map(\.bySpeed) }
+            for (k, v) in misses(q, d, learned) { ours[k, default: []] += v.map(\.ours) }
+        } }
+        print("Average miss, in seconds, on 40 new simulated drives per route:")
+        for k in [300, 120, 60] {
+            print(String(format: "  true time left %3d s: Apple only %3.0f, with learning %3.0f, distance/speed %4.0f  (%d turns)", k, mean(plain[k]!), mean(ours[k]!), mean(speed[k]!), ours[k]!.count))
+        }
+        ok("learning helps at 5 minutes", mean(ours[300]!) < mean(plain[300]!))
+
+        // 2. A normal drive.
+        let d = Drive(r, me, seed: 7), e = TurnEngine(route: r)
+        var said: [String] = [], worst = 0.0, off = false, backwards = false, prev = 0.0
+        for f in d.fixes { let i = e.update(f)
+            worst = max(worst, abs(e.progress - d.truth[Int(f.time) - 1])); off = off || i.offRoute
+            backwards = backwards || e.progress < prev; prev = e.progress; if let s = i.say { said.append("\(i.stretch) \(s)") } }
+        ok("arrives", e.info(now: d.fixes.last!.time).arrived)
+        ok("follows the road", worst < 90, String(format: "(worst %.0f m)", worst))
+        ok("no false off-route", !off); ok("never counts backwards", !backwards)
+        ok("no turn announced twice", Set(said).count == said.count, "(\(said.count) prompts)")
+
+        // 3. Every drive: no false off-route, everyone arrives.
+        var falseOff = 0, notArrived = 0
+        for seed in 200...449 { for q in routes { let e = TurnEngine(route: q), d = Drive(q, me, seed: seed); var o = false
+            for f in d.fixes { o = e.update(f).offRoute || o }; if o { falseOff += 1 }; if !e.info(now: 0).arrived { notArrived += 1 } } }
+        ok("500 drives, none wrongly off-route", falseOff == 0, "(\(falseOff))"); ok("500 drives all arrive", notArrived == 0, "(\(notArrived))")
+
+        // 4. GPS drops out for 40 seconds (tunnel, garage).
+        let t = Drive(r, me, seed: 9, dropGPS: 300...340), e2 = TurnEngine(route: r); var after = Double.nan
+        for f in t.fixes { if f.time == 341 { ok("screen fades when GPS stops", e2.info(now: 340).stale) }
+            e2.update(f); if f.time == 350 { after = abs(e2.progress - t.truth[349]) } }
+        ok("finds itself again after GPS returns", after < 60, String(format: "(%.0f m)", after))
+
+        // 5. Leaves the route, 40 times at different places; then U-turns.
+        for (name, turn) in [("wrong turn", false), ("U-turn", true)] {
+            var waits: [Double] = [], gone: [Double] = []
+            for seed in 0..<40 { let q = routes[seed % 2], at = Double(200 + seed * 25)
+                let w = turn ? Drive(q, me, seed: 300 + seed, uTurnAt: at) : Drive(q, me, seed: 300 + seed, leaveAt: at)
+                // Count from when the car has really gone 60 m, not from a red light.
+                let real = w.fixes.first { $0.time > at && $0.point.meters(to: q.point(at: w.truth[Int(at)])) > 60 }?.time ?? at
+                let e3 = TurnEngine(route: q); var caught = 999.0, far = 9999.0
+                for f in w.fixes where caught == 999 { if e3.update(f).offRoute, f.time > at { caught = f.time - real; far = f.point.meters(to: q.point(at: w.truth[Int(at)])) } }
+                if CommandLine.arguments.contains("-v"), far > 200 { let i = e3.info(now: 0); print("   ", name, seed, q.name, "at \(at)s", String(format: "%.0f m, progress %.0f truth %.0f", far, e3.progress, w.truth[Int(at)]), i.instruction) }
+                gone.append(far)
+                waits.append(caught) }
+            ok("notices a \(name) (40 tries)", gone.sorted()[37] <= 200, String(format: "(caught after: typical %.0f m, 38 of 40 within %.0f m, worst %.0f m)", gone.sorted()[20], gone.sorted()[37], gone.max()!))
+        }
+
+        // 6. Safety rails.
+        var one = Learner(); one.add(kind: .street, predicted: 120, actual: 1200)
+        ok("one terrible stretch barely moves it", one.ratio(.street) < 1.06, String(format: "(%.3f)", one.ratio(.street)))
+        let bad = TurnEngine(route: r); bad.update(Fix(time: 1, point: Point(0, 0), accuracy: 900, speed: 0)); ok("ignores useless GPS", bad.progress == 0)
+        ok("words", Words.time(8) == "now" && Words.time(44) == "45 sec" && Words.time(58) == "1 min" && Words.time(660) == "11 min" && Words.distance(7242) == "4.5 mi" && Words.distance(100) == "350 ft")
+        let back = try! JSONDecoder().decode(Learner.self, from: JSONEncoder().encode(learned))
+        ok("remembers after closing", back.ratio(.freeway) == learned.ratio(.freeway))
+
+        // 7. Bugs an outside review found on Dec 29. Each of these failed before.
+        func P(_ x: Double, _ y: Double) -> Point { Point(34 + y / 110_540, -118 + x / (111_320 * cos(34 * Double.pi / 180))) }
+        func go(_ x: Double, _ y: Double, _ t: Int, _ v: Double) -> Fix { Fix(time: Double(t), point: P(x, y), accuracy: 8, speed: v) }
+        let S = Route(name: "straight", line: [P(0, 0), P(0, 10_000)], stretches: [Stretch(instruction: "Take the exit", meters: 10_000, seconds: 400, kind: .freeway)])
+        let L = Route(name: "corner", line: [P(0, 0), P(0, 1000), P(1000, 1000)], stretches: [Stretch(instruction: "Turn right", meters: 1000, seconds: 100, kind: .street), Stretch(instruction: "Arrive", meters: 1000, seconds: 100, kind: .street)])
+        var stuck = 0
+        for seed in 1...100 { for q in routes {
+            let start = Double(200 + seed * 8), w = Drive(q, me, seed: 600 + seed, dropGPS: start...(start + 40)), e = TurnEngine(route: q); var first = true, lost = false, at = 0.0
+            for f in w.fixes { var g = f
+                if f.time > start + 40, first { first = false; g.point.lat += 80 / 110_540 }
+                let i = e.update(g); if f.time == start + 60 { at = e.progress; lost = i.offRoute || abs(e.progress - w.truth[Int(f.time) - 1]) > 90 } }
+            if lost { stuck += 1; if CommandLine.arguments.contains("-v") { let k = Int(start) + 59; print("    lost:", q.name, seed, "at \(start)", String(format: "progress %.0f truth %.0f (before tunnel %.0f)", at, w.truth[min(k, w.truth.count - 1)], w.truth[Int(start) - 1]), e.info(now: 0).offRoute) } } } }
+        ok("tunnel, then a bad first fix (200 tries)", stuck == 0, "(\(stuck) still lost 20 s later)")
+        let e4 = TurnEngine(route: S); var sawOff = false, end = false
+        for k in 1...300 { end = e4.update(go(k > 100 && k < 140 ? 150 : 0, Double(k) * 25, k, 25)).offRoute; sawOff = sawOff || end }
+        ok("leaves the road 40 s, then comes back", sawOff && !end && abs(e4.progress - 7500) < 30, String(format: "(progress %.0f of 7500)", e4.progress))
+        let e5 = TurnEngine(route: S); for k in 1...40 { e5.update(go(0, Double(k) * 25, k, 25)) }
+        for k in 41...80 { e5.update(go(Double(k - 40) * 15, 1000, k, 15)) }                      // drives off sideways
+        for k in 81...160 { e5.update(go(600 - Double(k - 80) * 15, 1500, k, 15)) }               // later crosses the route
+        ok("crossing the route isn't rejoining it", e5.info(now: 160).offRoute)
+        // 9. From the Dec 31 review. Straight past the corner at 30 mph: how long does it keep saying "Now"?
+        for (name, course) in [("with a heading", 0.0), ("without one", -1.0)] { var worst = 0.0
+            for seed in 1...100 { var dice = Dice(seed), y = 0.0, t = 0; let e = TurnEngine(route: L); var caught = 99.0
+                while y < 1400 { t += 1; y += 13.4; var f = go(dice.bell() * 4, y + dice.bell() * 4, t, 13.4); f.course = course; if e.update(f).offRoute, y > 1000 { caught = (y - 1000) / 13.4; break } }
+                worst = max(worst, caught) }
+            ok("missed turn noticed \(name)", worst <= (course >= 0 ? 6 : 10), String(format: "(worst of 100: %.1f s after the corner)", worst)) }
+        var G = L; G.stretches[0].guessed = true; G.stretches[0].seconds = 300; let eg = TurnEngine(route: G); var told = false, unknown = true
+        for k in 1...30 { let i = eg.update(go(0, Double(k) * 13, k, 13)); told = told || i.say?.contains("minute") == true; unknown = unknown && i.guessed && i.posts.isEmpty }
+        eg.refreshCurrent(from: eg.progress, seconds: 60)
+        ok("a guessed time is never shown", unknown && !told && !eg.info(now: 30).guessed)
+        ok("half minutes round down", Words.time(119) == "1\u{00BD} min" && Words.time(89) == "1 min" && Words.time(179) == "2\u{00BD} min" && Words.time(180) == "3 min" && Words.full(Words.time(100)) == "1 and a half minutes")
+        for (stop, most) in [(10.0, 10), (15.0, 2), (20.0, 0)] { var flips = 0
+            for seed in 1...200 { var dice = Dice(seed), y = 0.0, t = 0, flip = false; let e = TurnEngine(route: L)
+                while y < 1000 - stop { t += 1; y = min(y + 13, 1000 - stop); e.update(go(dice.bell() * 4, y + dice.bell() * 4, t, 13)) }
+                for _ in 0..<60 { t += 1; flip = e.update(go(dice.bell() * 4, y + dice.bell() * 4, t, 0)).stretch == 1 || flip }
+                if flip { flips += 1 } }
+            ok("turn stays up at a red light \(Int(stop)) m before it", flips <= most, "(\(flips) of 200 slipped)") }
+        func habit(wait: Int, midStop: Int) -> Double { let e = TurnEngine(route: L); var t = 0
+            for _ in 0..<wait { t += 1; e.update(go(0, 0, t, 0)) }
+            for k in 0..<201 { t += 1; e.update(k <= 100 ? go(0, Double(k) * 10, t, 10) : go(Double(k - 100) * 10, 1000, t, 10))
+                if k == 50 { for _ in 0..<midStop { t += 1; e.update(go(0, 500, t, 0)) } } }
+            return e.learner.ratio(.street) }
+        ok("doesn't learn from sitting parked or a gas stop", abs(habit(wait: 300, midStop: 0) - habit(wait: 0, midStop: 0)) < 0.003 && abs(habit(wait: 0, midStop: 400) - 1) < 0.01,
+           String(format: "(normal %.3f, parked first %.3f, gas stop %.3f)", habit(wait: 0, midStop: 0), habit(wait: 300, midStop: 0), habit(wait: 0, midStop: 400)))
+        let slow = Route(name: "slow", line: [P(0, 0), P(0, 600), P(600, 600)], stretches: [Stretch(instruction: "Turn right", meters: 600, seconds: 300, kind: .street), Stretch(instruction: "Arrive", meters: 600, seconds: 60, kind: .street)])
+        let e6 = TurnEngine(route: slow); var warned = 0.0
+        for k in 1...50 { let i = e6.update(go(0, Double(k) * 13, k, 13)); if let s = i.say, s.hasPrefix("Turn"), warned == 0 { warned = i.meters / 13 } }
+        ok("warns in time on a slow street taken fast", warned >= 9, String(format: "(%.0f s before the turn)", warned))
+        // Round 2 of the outside review: a jam that forms on the stretch being driven.
+        func jam(_ told: Bool, at when: Int = 200) -> (shown: Double, ratio: Double) { let e = TurnEngine(route: S); var t = 0, y = 0.0, shown = 0.0
+            while y < 10_000 { let v = y < 2000 ? 25.0 : 5.0; t += 1; y += v; e.update(go(0, y, t, v))
+                if told, t % 60 == 0 { let left = 10_000 - y; func real(_ to: Double) -> Double { max(0, min(to, 2000) - y) / 25 + max(0, to - max(y, 2000)) / 5 }
+                    e.refreshCurrent(from: e.progress, seconds: max(1, real(y + left)), near: e.nearPoint.map { ($0, real($0)) }) }
+                if t == when { shown = e.info(now: Double(t)).seconds } }
+            return (shown, e.learner.ratio(.freeway)) }
+        let truth = 80.0 + 1600 - 200, blind = jam(false), knows = jam(true), later = jam(true, at: 480), gone = truth - 280
+        ok("sees a jam that forms on the way to this turn", knows.shown > truth * 0.8 && knows.shown <= truth && abs(later.shown / gone - 0.95) < 0.06 && abs(blind.shown - truth) > 600, String(format: "(2 min in: true %.0f s, shown %.0f, without the update %.0f; 7 min in: true %.0f, shown %.0f)", truth, knows.shown, blind.shown, gone, later.shown))
+        ok("doesn't blame the driver for that jam", knows.ratio == 1, String(format: "(%.3f)", knows.ratio))
+        let e7 = TurnEngine(route: L); for k in 1...30 { e7.update(go(0, Double(k) * 10, k, 10)) }
+        let same = e7.info(now: 30).seconds; e7.refreshCurrent(from: e7.progress, seconds: L.stretches[0].seconds * (1000 - e7.progress) / 1000); let kept = e7.info(now: 30).seconds
+        for k in 31...130 { e7.update(k <= 100 ? go(0, Double(k) * 10, k, 10) : go(Double(k - 100) * 10, 1000, k, 10)) }
+        ok("an unchanged traffic time changes nothing, and learning continues", abs(kept - same) < 0.5 && e7.info(now: 130).stretch == 1 && e7.learner.minutesLearned(.street) > 0 && abs(e7.info(now: 130).seconds - 70) < 6)   // leans up to 5% early on purpose
+        let bowl = Point(34.1613, -118.1676)
+        func lands(_ s: String, _ name: String? = nil) -> Bool { if case .place(let p, let n)? = MapLink(s) { return p.meters(to: bowl) < 5 && n == name }; return false }
+        ok("reads links from Google Maps, Waze and Apple Maps", lands("https://www.google.com/maps/place/Rose+Bowl+Stadium/@34.10,-118.20,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d34.1613!4d-118.1676!16z", "Rose Bowl Stadium")
+           && lands("https://www.google.com/maps/dir/34.0720,-118.3577/34.1613,-118.1676/@34.1,-118.2,12z/data=!3m1") && lands("Meet here https://www.google.com/maps/dir/?api=1&destination=34.1613%2C-118.1676") && lands("https://waze.com/ul?ll=34.1613%2C-118.1676&navigate=yes")
+           && lands("https://www.waze.com/live-map/directions?to=ll.34.1613%2C-118.1676") && lands("https://maps.apple.com/?ll=34.1613,-118.1676&q=Rose%20Bowl", "Rose Bowl") && lands("https://maps.apple.com/place?coordinate=34.1613,-118.1676&name=Rose%20Bowl", "Rose Bowl"))
+        ok("knows short links, plain words and strangers' links apart", MapLink("https://maps.app.goo.gl/abc123") == .short(URL(string: "https://maps.app.goo.gl/abc123")!) && MapLink("https://maps.apple.com/?daddr=1001+Rose+Bowl+Dr") == .words("1001 Rose Bowl Dr") && MapLink("rose bowl") == nil && MapLink("https://google.com.evil.site/maps/dir/1,2/3,4") == nil && MapLink("https://notwaze.com/ul?ll=1,2") == nil)
+        ok("its own links come back to the same place", Partner.allCases.dropFirst().allSatisfy { lands($0.link(to: bowl)!.absoluteString) })
+        let signs: [(String, Move.Kind, String, String)] = [   // Apple's sentence, arrow, name on the sign, "exit/shield"
+            ("Keep left to merge onto I-105 East toward Norwalk", .keepLeft, "East", "/I105"), ("Turn left to merge onto CA-2 North", .left, "North", "/CA2"), ("Take a slight right turn to merge onto I-105 East", .slightRight, "East", "/I105"),
+            ("Take the exit on the left", .exitLeft, "Exit left", "/"), ("Take the exit to merge onto I-110 North toward Los Angeles", .exitRight, "North", "/I110"), ("Turn right onto Left St", .right, "Left St", "/"), ("Turn left onto Wright Ave", .left, "Wright Ave", "/"),
+            ("Make a U-turn", .uturn, "Make a U-turn", "/"), ("Merge onto I-10 West", .straight, "West", "/I10"), ("Take exit 24B onto Hill Street toward Dodger Stadium", .exitRight, "Hill Street", "24B/"), ("Keep left on CA-110 N toward I-5 North", .keepLeft, "North", "/CA110"),
+            ("Keep left toward Dodger Stadium", .keepLeft, "Dodger Stadium", "/"), ("Take the exit toward Vermont Ave, Hoover St", .exitRight, "Vermont Ave", "/"), ("Turn left", .left, "Turn left", "/"), ("Take a left", .left, "Turn left", "/"),
+            ("Prepare to park your car", .arrive, "Arrive", "/"), ("Arrive at the destination", .arrive, "Arrive", "/"), ("Keep right onto Linda Vista Ave", .keepRight, "Linda Vista Ave", "/")]
+        let wrong = signs.compactMap { q -> String? in let m = Move(q.0), tag = "\(m.exit ?? "")/\(m.shield.map { $0.system + $0.number } ?? "")"
+            return m.kind == q.1 && m.title == q.2 && tag == q.3 ? nil : "\(q.0) -> \(m.kind) '\(m.title)' \(tag)" }
+        ok("every sentence becomes the right arrow and sign", wrong.isEmpty, wrong.joined(separator: "; "))
+        ok("no road on either route ends up without a name", routes.allSatisfy { $0.stretches.allSatisfy { !Move($0.instruction).title.isEmpty } })
+        ok("units are read out properly", Words.full("1 min") == "1 minute" && Words.full("1 hr 5 min") == "1 hour 5 minutes" && Words.full("11 min") == "11 minutes" && Words.full("0.4 mi") == "0.4 miles" && Words.full("50 ft") == "50 feet" && Words.full("1.1 mi") == "1.1 miles" && Words.full("now") == "now" && Words.full("2 hr 1 min") == "2 hours 1 minute", Words.full("1 hr 5 min"))
+        // The minute marks: they stand still, and passing the "2" means 2 minutes are left.
+        let e8 = TurnEngine(route: S); var spot: [Int: Double] = [:], moved = 0.0, drift = 0.0, calm = 0
+        for k in 1...390 { let i = e8.update(go(0, Double(k) * 25, k, 25)); guard i.stretch == 0 else { continue }
+            for q in i.posts { moved = max(moved, abs(q.along - (spot[q.minute] ?? q.along))); spot[q.minute] = q.along
+                drift = max(drift, abs(i.seconds - Double(q.minute) * 60 - (q.along - e8.progress) / max(i.meters, 1) * i.seconds)) } }
+        ok("minute marks stand still and tell the truth", !spot.isEmpty && moved < 1 && drift < 1, String(format: "(%d marks, moved %.2f m, off %.2f s)", spot.count, moved, drift))
+        let e9 = TurnEngine(route: r); for f in Drive(r, me, seed: 3).fixes { if let s = e9.update(f).say, s.hasPrefix("No turns") { calm += 1 } }
+        var lines: [(String, Double, Double)] = [], chances: Set<Int> = []; let e11 = TurnEngine(route: r); for f in Drive(r, me, seed: 3).fixes { let i = e11.update(f); if i.seconds > 30, i.seconds <= 62, f.speed > 20, r.stretches[i.stretch].seconds >= 100, [.exitRight, .keepLeft, .keepRight, .slightLeft, .slightRight].contains(Move(i.instruction).kind) { chances.insert(i.stretch) }; if let s = i.say { lines.append((s, i.seconds, f.speed)) } }
+        let early = lines.filter { $0.0.hasPrefix("In about a minute") }
+        ok("freeway exits get a one-minute warning", !early.isEmpty && early.count >= chances.count && early.allSatisfy { $0.1 > 30 && $0.1 <= 62 && $0.2 > 20 }, "(\(early.count) of \(chances.count) taken at freeway speed)")
+        let e10 = TurnEngine(route: r), trip = Drive(r, me, seed: 3).fixes; var jumps = 0, was = 0.0, finish = 0.0
+        for f in trip { let i = e10.update(f); if was > 0, i.arriveAt != was { jumps += 1 }; was = i.arriveAt; finish = f.time }
+        ok("arrival time holds still and ends up right", jumps < trip.count / 60 && abs(was - finish) < 90, "(changed \(jumps) times in \(trip.count / 60) minutes)")
+        let quiet = r.stretches.filter { $0.seconds >= 330 }.count
+        ok("long quiet stretches are announced once each", calm >= quiet && calm <= quiet + 1, "(\(calm) said, \(quiet) long stretches)")
+        ok("a damaged saved route is refused, not a crash", (try? JSONDecoder().decode(Route.self, from: Data(#"{"name":"x","line":[],"stretches":[],"along":[],"ends":[]}"#.utf8))) == nil)
+        print(failed == 0 ? "ALL PASS" : "\(failed) FAILED"); exit(failed == 0 ? 0 : 1)
+    }
+}

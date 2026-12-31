@@ -1,0 +1,40 @@
+# Recipe for XcodeGen: makes the iPhone project from the same code the Mac uses.
+name: TurnTimer
+options: { bundleIdPrefix: com.turntimer.personal, deploymentTarget: { iOS: "17.0" } }
+settings: { base: { SWIFT_VERSION: "5.0", TARGETED_DEVICE_FAMILY: "1", GENERATE_INFOPLIST_FILE: NO, CODE_SIGNING_ALLOWED: NO, MARKETING_VERSION: "0.1", CURRENT_PROJECT_VERSION: "1" } }
+packages: { TurnTimerCode: { path: .. } }
+targets:
+  TurnTimer:
+    type: application
+    platform: iOS
+    sources: [../Sources/TurnTimerApp, Assets.xcassets]
+    dependencies: [{ package: TurnTimerCode, product: TurnUI }, { target: TurnTimerWidget }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: com.turntimer.personal.TurnTimer, ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon } }
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Turn Timer
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocationWhenInUseUsageDescription: Shows how many minutes are left until your next turn.
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: false
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        UIBackgroundModes: [location, audio]
+  # The countdown on the lock screen and in the Dynamic Island.
+  TurnTimerWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget]
+    dependencies: [{ package: TurnTimerCode, product: TurnUI }, { sdk: WidgetKit.framework }, { sdk: SwiftUI.framework }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: com.turntimer.personal.TurnTimer.Widget } }
+    info:
+      path: Widget-Info.plist
+      properties:
+        CFBundleDisplayName: Turn Timer
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }

@@ -1,0 +1,11 @@
+.build/
+.DS_Store
+# Kept on the Mac only: videos, and Apple route data saved for testing.
+ad/
+demo/
+routes/
+rush-hour/
+# Made by XcodeGen
+iphone/*.xcodeproj
+iphone/Info.plist
+iphone/Widget-Info.plist

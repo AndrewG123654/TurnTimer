@@ -1,0 +1,50 @@
+import Foundation
+import MapKit
+import TurnCore
+
+/// Real routes from Apple, plus Apple's with-traffic time for each stretch between turns.
+public enum AppleRoute {
+    static func item(_ p: Point) -> MKMapItem {
+        MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon)))
+    }
+    static func ask(_ a: Point, _ b: Point, all: Bool = false) -> MKDirections {
+        let r = MKDirections.Request(); r.source = item(a); r.destination = item(b); r.transportType = .automobile
+        r.requestsAlternateRoutes = all; return MKDirections(request: r)
+    }
+    static func points(_ l: MKPolyline) -> [Point] {
+        (0..<l.pointCount).map { let c = l.points()[$0].coordinate; return Point(c.latitude, c.longitude) }
+    }
+    static func isFreeway(_ road: String) -> Bool {
+        road.range(of: #"\b(I|US|CA|SR)-\d+|Fwy|Freeway"#, options: .regularExpression) != nil
+    }
+
+    /// The route right away. Stretch times start as a share of the trip; `time` gets the real ones.
+    @MainActor public static func find(_ name: String, _ a: Point, _ b: Point) async throws -> Route { try await choices(name, a, b, all: false)[0] }
+    /// Up to three ways to go, Apple's favorite first.
+    @MainActor public static func choices(_ name: String, _ a: Point, _ b: Point, all: Bool = true) async throws -> [Route] {
+        let found = try await ask(a, b, all: all).calculate().routes.prefix(3).compactMap { try? route(name, $0) }
+        guard !found.isEmpty else { throw MKError(.directionsNotFound) }
+        return found
+    }
+    static func route(_ name: String, _ r: MKRoute) throws -> Route {
+        var out: [Stretch] = [], on = ""
+        for s in r.steps where s.distance > 0 {
+            out.append(Stretch(instruction: s.instructions.isEmpty ? "Arrive" : s.instructions, meters: s.distance, seconds: s.distance / r.distance * r.expectedTravelTime,
+                               kind: isFreeway(on) && s.distance > 800 ? .freeway : .street, guessed: true))
+            on = s.instructions
+        }
+        let line = points(r.polyline)
+        guard line.count > 1, !out.isEmpty else { throw MKError(.directionsNotFound) }
+        var made = Route(name: name, line: line, stretches: out); made.way = r.name; return made
+    }
+
+    /// Apple's time for one stretch, or nil if it is tiny or Apple would drive it another way.
+    @MainActor public static func time(_ r: Route, _ i: Int) async throws -> Double? {
+        try await time(r, from: r.start(of: i), to: r.ends[i])
+    }
+    @MainActor public static func time(_ r: Route, from a: Double, to b: Double) async throws -> Double? {
+        guard b - a > 150 else { return nil }
+        let e = try await ask(r.point(at: a), r.point(at: b)).calculateETA()
+        return abs(e.distance / (b - a) - 1) < 0.15 ? e.expectedTravelTime * (b - a) / e.distance : nil
+    }
+}

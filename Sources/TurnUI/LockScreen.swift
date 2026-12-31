@@ -1,0 +1,56 @@
+#if os(iOS)
+import ActivityKit
+import SwiftUI
+import TurnCore
+import WidgetKit
+
+/// The countdown on the lock screen and in the Dynamic Island, for phones or moments where the floating sign can't show.
+public struct TripActivity: ActivityAttributes {
+    public struct ContentState: Codable, Hashable {
+        public var instruction: String, seconds, meters: Double, stale, offRoute, arrived, guessed: Bool, note: TurnInfo.Note?
+        init(_ t: TurnInfo) { instruction = t.instruction; seconds = t.seconds; meters = t.meters; stale = t.stale; offRoute = t.offRoute; arrived = t.arrived; guessed = t.guessed; note = t.note }
+        func info(old: Bool) -> TurnInfo { var t = TurnInfo(instruction: instruction, seconds: seconds, meters: meters, stale: stale || old, offRoute: offRoute, arrived: arrived); t.guessed = guessed; t.note = note; return t }
+        /// What a person would read. The phone is only told when this changes.
+        var words: String { [instruction, Words.time(seconds), Words.distance(meters), "\(stale)\(offRoute)\(arrived)\(guessed)\(note?.rawValue ?? "")"].joined(separator: "|") }
+    }
+    public var place: String
+}
+
+/// Starts, updates and ends that countdown.
+@MainActor final class LockScreen {
+    private var trip: Activity<TripActivity>?, shown = "", sent = 0.0
+    func start(_ place: String, _ t: TurnInfo) {
+        guard trip == nil, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        for old in Activity<TripActivity>.activities { Task { await old.end(nil, dismissalPolicy: .immediate) } }     // left over if the app was closed mid-drive
+        trip = try? Activity.request(attributes: TripActivity(place: place), content: Self.content(t))
+    }
+    func show(_ t: TurnInfo, now: Double) {
+        guard let trip else { return }
+        let c = TripActivity.ContentState(t)
+        guard c.words != shown || now - sent > 10 else { return }
+        shown = c.words; sent = now
+        let new = Self.content(t); Task { await trip.update(new) }
+    }
+    func stop() { if let t = trip { Task { await t.end(nil, dismissalPolicy: .immediate) } }; trip = nil; shown = "" }
+    /// If the app stops updating for 25 seconds, the phone marks it old and it says "No GPS" instead of a frozen number.
+    private static func content(_ t: TurnInfo) -> ActivityContent<TripActivity.ContentState> { .init(state: .init(t), staleDate: Date().addingTimeInterval(25), relevanceScore: 100) }
+}
+
+public struct TripWidget: Widget {
+    public init() {}
+    private func clock(_ t: TurnInfo) -> String { t.arrived ? "Here" : t.offRoute || t.stale || t.note != nil ? "--" : t.guessed ? Words.distance(t.meters) : Words.time(t.seconds) }
+    private func color(_ t: TurnInfo) -> Color { TurnScreen<EmptyView>.signals(t) ? Look.yellow : .white }
+    public var body: some WidgetConfiguration {
+        ActivityConfiguration(for: TripActivity.self) { c in
+            FloatCard(t: c.state.info(old: c.isStale), wide: true).activityBackgroundTint(.black)
+        } dynamicIsland: { c in
+            let t = c.state.info(old: c.isStale), m = Move(t.instruction)
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.bottom) { FloatCard(t: t, wide: true).clipShape(.rect(cornerRadius: 14)) }
+            } compactLeading: { Arrow(m.kind, height: 22).foregroundStyle(color(t)) }
+            compactTrailing: { Text(clock(t)).font(Look.din(17)).foregroundStyle(color(t)).fixedSize() }
+            minimal: { Text(t.stale || t.offRoute || t.guessed || t.note != nil ? "--" : Words.clock(t.seconds).number).font(Look.din(16)).foregroundStyle(color(t)).minimumScaleFactor(0.6) }
+        }
+    }
+}
+#endif

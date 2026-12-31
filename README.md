@@ -1,0 +1,44 @@
+# Turn Timer
+Shows the miles AND minutes left before your next turn, and learns how you drive. Phone screen, very easy, no CarPlay.
+Started Dec 29 2026. Research and reasons: `~/reports/phone-agent-research-2026-12-29/FINAL.md`.
+
+## What works
+- `TurnTimerApp`: search a place, live Apple map with traffic, countdown, voice, new route when you leave the road, remembers how you drive. Compiles for this Mac. Only its pretend drive has been run; GPS, search, voice and rerouting are untested. Dec 31: fixed the map falling behind the car (the glide was longer than the time between positions).
+- Countdown engine (`TurnCore`): handles tunnels, blurry GPS, red lights, wrong turns, U-turns and routes that pass the same spot twice. Shows "No GPS" and "Rerouting". Doesn't learn from parking, long stops or guessed times.
+- Traffic: the turn you're heading to is re-timed every minute, the next few every 3 minutes. If traffic changes a lot mid-stretch, that stretch isn't used for learning.
+- Voice: "No turns for about 13 minutes", a 2-minute warning, a 1-minute warning before freeway exits, then the turn itself.
+- Picking a route: up to 3 routes shown as signs, so the card counts to the same turns as the maps app. "Show the map in" opens the trip in Google Maps, Waze or Apple Maps. A copied link from any of them can be pasted in as the destination.
+- Floating card (picture in picture): written in `FloatWindow.swift`, never run, because it only works on a real iPhone.
+- Demo video: `demo/turn-timer-demo.mp4` (road sign look). The first version is `demo/turn-timer-demo-v1.mp4`.
+- Ad: `ad/turn-timer-ad.mp4`, 22 s, our own 3D toy world. Change `ad/script.txt`, then `voice.py`, `sound.py`, `make.py film <folder> 0 700`, `join.sh <folder>`. Not posted anywhere.
+
+## The design: a road sign (Andrew picked it Dec 31)
+- Green highway sign, white border, the lettering style road signs use. Giant minutes, miles beside it, arrow and road name. A thin line under it says the turn after.
+- Yellow means "now" and nothing else. Marks on the road ("2", "1") stand still like mile markers.
+- When GPS drops, the number goes away. Never show a frozen time.
+- Everything is in `TurnScreen.swift`; colors and lettering in `Look`. Don't use SwiftUI's `ViewThatFits` there: it looped forever and crashed.
+
+## Accuracy (details: r27 in the research folder)
+The countdown corrects itself with how this drive is really going, not only with Apple's time. On hard simulated drives it had never seen: average miss at 5 min went from 77 to 61 s, at 2 min 24 to 21 s, at 1 min 18 to 17 s, and "you have 20+ s more than you do" at 2 min went from 17% to 8%. Under a minute, what's left is mostly red-light luck. On Transit's public arrival-time benchmark (now the main score, printed by `turnsim hard`): 83% to 89%, and 86% to 90% on the other routes. All simulated: this proves the code, NOT real-road accuracy.
+
+It also remembers roads: each block's usual time for you, so one slow light by your house counts (`Learner.places`, stays on the phone). Test with `turnsim commute 11 13`. On unseen repeat trips the average miss did NOT improve (17.8 to 17.6 s at 1 min). After 10 trips "20+ s too much" dropped from 9% to 7% at 1 min and 7% to 4% at 30 s. Small, simulated.
+
+## App plus floating card (agreed Dec 31)
+iPhones don't allow drawing over other apps, except a small floating video window, which speedometer apps already use over maps. We can't read Google's or Waze's route. In 12 test trips Apple matched Google's whole route on about 6, so the card can count to a different turn. The route picker is there to fix that by hand.
+Who it's for and whether anyone pays: r29 in the research folder. Short version: no proof anyone would pay yet.
+
+## Not done
+1. On a phone: this Mac has no Xcode. Easiest is a free cloud Mac build from a private GitHub repo, installed with a free tool and reinstalled every 7 days. A parent's $99/yr account and TestFlight avoids that. Not published anywhere yet.
+2. First iPhone compile. The recipe is ready (`iphone/project.yml`, `.github/workflows/iphone.yml`) but has never been run, so expect a fix or two. No app icon yet.
+3. Real drives with a passenger holding the phone. Under 18, California bans drivers from using a phone even hands-free (Vehicle Code 23124).
+4. A frontage road about 30 m from the freeway looks the same to GPS.
+5. Before giving it to anyone: Apple's terms (r21, r22) need a "sole risk" notice and Apple's map on screen, and don't allow charging just for map access. Pick a new name too; other timers already use "Turn Timer". `routes/` holds Apple data for testing only.
+
+## Run it
+`swift build -c release`, then:
+- `.build/release/turnsim check -v` from this folder, and again from `rush-hour/` (about 5 s each)
+- `.build/release/turnsim commute 11 13`: the same trip day after day
+- `.build/release/turnsim hard 11 13`: the hard drives (seeds 1-2 were used for tuning, so grade on others)
+- `.build/release/turnsim fetch` (new Apple routes), `still <folder> <route> 2@170 3@15n start` (pictures of moments: turn number @ seconds left, n = night), `film` (video frames)
+- `.build/release/TurnTimerApp --demo` (the app on the Mac)
+Code: `TurnCore` counts, `TurnUI` is the screens, map and GPS, `TurnTimerApp` starts it, `turnsim` tests it.

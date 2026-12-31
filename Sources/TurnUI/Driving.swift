@@ -1,0 +1,255 @@
+import AVFoundation
+import CoreLocation
+import MapKit
+import SwiftUI
+import TurnCore
+
+/// Things only the app itself may ask of the phone. The lock screen countdown shares this code and isn't allowed to.
+@MainActor public enum Phone {
+    public static var awake: (Bool) -> Void = { _ in }, open: (URL) -> Void = { _ in }
+}
+
+/// One drive: gets the route, follows GPS, talks, finds a new way when you leave the route, remembers how you drive.
+@MainActor public final class Driving: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate, @preconcurrency AVSpeechSynthesizerDelegate {
+    @Published public private(set) var info: TurnInfo?
+    @Published public private(set) var here: Point?
+    public private(set) var course: Double?                        // which way you're moving, for the map when you've left the route
+    @Published public var cantFloat: URL?                          // the sign couldn't float; holds the maps app that was about to open
+    @Published public private(set) var engine: TurnEngine?
+    @Published public private(set) var busy = false
+    @Published public var problem: String?
+    @Published public private(set) var choices: [Route] = []       // ways to go, waiting for a tap
+    @Published public var partner = Partner(rawValue: UserDefaults.standard.string(forKey: "partner") ?? "") ?? .none { didSet { UserDefaults.standard.set(partner.rawValue, forKey: "partner") } }
+    public let float = FloatWindow()
+    #if os(iOS)
+    private let lock = LockScreen()
+    #endif
+    /// Everything that shows the countdown gets it here, so the big sign, the floating one and the lock screen always agree.
+    private func spread(_ new: TurnInfo, _ t: Double) {
+        var i = new
+        // Two splits from our route in 5 minutes means the other maps app is going another way. Say that instead of counting to a turn you won't take.
+        if partner != .none, splits.count > 1, let l = splits.last, t - l < 90 { i.note = .differentRoute } else if i.offRoute, failed { i.note = .noSignal }
+        info = i; float.show(i, now: t)
+        #if os(iOS)
+        lock.show(i, now: t)
+        #endif
+    }
+    let gps = CLLocationManager(), voice = AVSpeechSynthesizer()
+    private var goal: (name: String, point: Point)?, clock: Timer?, times: Task<Void, Never>?, pretend: Task<Void, Never>?, giveUp: Task<Void, Never>?
+    private var lastSearch = Date.distantPast, waiting = false, asked = 0, splits: [Double] = [], failed = false, resting: (at: Point, since: Double)?, arrivedAt: Double?   // `asked` numbers each search, so late answers to old ones are ignored
+
+    public override init() {
+        super.init()
+        gps.delegate = self; gps.desiredAccuracy = kCLLocationAccuracyBestForNavigation; gps.activityType = .automotiveNavigation; voice.delegate = self
+        #if os(iOS)
+        // After a phone call the floating sign needs its sound session back.
+        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+            guard (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue else { return }
+            MainActor.assumeIsolated { if self?.float.on == true { FloatWindow.sound() } }
+        }
+        gps.pausesLocationUpdatesAutomatically = false            // a pause could end the drive until the app is reopened
+        gps.allowsBackgroundLocationUpdates = true; gps.showsBackgroundLocationIndicator = true   // needs "location" in the app's background modes
+        #endif
+    }
+
+    /// Ask up front, so the first search already finds places nearby.
+    public func askLocation() { if gps.authorizationStatus == .notDetermined { gps.requestWhenInUseAuthorization() } }
+    private var allowed: Bool { ![.notDetermined, .denied, .restricted].contains(gps.authorizationStatus) }
+    public func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+        if allowed, engine == nil, !waiting { gps.requestLocation() }
+        if waiting, !allowed, gps.authorizationStatus != .notDetermined { stop(); problem = "Turn on Location for this app in Settings." }
+    }
+
+    public func go(to name: String, _ p: Point) {
+        if gps.accuracyAuthorization == .reducedAccuracy, allowed { problem = "Turn on Precise Location for this app in Settings."; return }
+        pretend?.cancel(); pretend = nil; problem = nil; goal = (name, p); waiting = true; busy = true
+        if gps.authorizationStatus == .notDetermined { gps.requestWhenInUseAuthorization() }
+        gps.startUpdatingLocation()
+        giveUp?.cancel()
+        giveUp = Task { [weak self] in
+            var tries = 0
+            while tries < 25 {                                    // seconds, not counting time spent on the permission question
+                try? await Task.sleep(for: .seconds(1)); guard let self, !Task.isCancelled, self.waiting else { return }
+                if self.allowed { tries += 1 }
+            }
+            guard let self else { return }
+            let rough = self.gps.accuracyAuthorization == .reducedAccuracy
+            self.stop(); self.problem = rough ? "Turn on Precise Location for this app in Settings." : "GPS is weak here. Try again outside."
+        }
+    }
+
+    public func stop() {
+        save(); gps.stopUpdatingLocation(); clock?.invalidate(); times?.cancel(); giveUp?.cancel(); pretend?.cancel(); pretend = nil; voice.stopSpeaking(at: .immediate)
+        asked += 1; engine = nil; info = nil; goal = nil; choices = []; float.on = false; waiting = false; busy = false
+        splits = []; failed = false; resting = nil; arrivedAt = nil; course = nil; cantFloat = nil
+        rest()
+        #if os(iOS)
+        lock.stop()
+        #endif
+    }
+    /// Let the screen sleep again.
+    private func rest() {
+        #if os(iOS)
+        Phone.awake(false)
+        #endif
+    }
+    /// Give music its volume back after each prompt.
+    public func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) { quiet() }
+    public func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) { quiet() }
+    private func quiet() {
+        #if os(iOS)
+        guard !voice.isSpeaking else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if float.on { FloatWindow.sound() }                       // the floating window needs a live session, one that leaves music alone
+        #endif
+    }
+
+    public func locationManager(_ m: CLLocationManager, didUpdateLocations all: [CLLocation]) {
+        for l in all where l.horizontalAccuracy >= 0 && abs(l.timestamp.timeIntervalSinceNow) < 10 {
+            take(Fix(time: l.timestamp.timeIntervalSinceReferenceDate, point: Point(l.coordinate.latitude, l.coordinate.longitude), accuracy: l.horizontalAccuracy, speed: l.speed, course: l.course))
+        }
+    }
+    public func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {
+        if (error as? CLError)?.code == .denied { stop(); problem = "Turn on Location for this app in Settings." }
+    }
+
+    private func take(_ f: Fix) {
+        guard f.accuracy <= 65 else { return }
+        here = f.point; if f.course >= 0, f.speed > 2 { course = f.course }
+        if waiting { waiting = false; search(from: f.point) }
+        guard let e = engine else { return }
+        let wasDone = e.info(now: f.time).arrived, was = e.info(now: f.time), i = e.update(f); spread(i, f.time)
+        let quietly = partner != .none && pretend == nil           // the other app is doing the talking
+        if let s = i.say, !quietly { say(s) }
+        if i.arrived, !wasDone { if !quietly { say("You have arrived") }; save(); gps.stopUpdatingLocation(); rest() }
+        if i.stretch != was.stretch { save() }                     // so closing the app mid-drive loses nothing
+        if i.offRoute, !was.offRoute, pretend == nil { splits = splits.filter { f.time - $0 < 300 } + [f.time] }
+        // With another maps app leading, ask Apple less and less often: it allows only so many questions a minute.
+        let pause = partner == .none ? 15.0 : [15, 30, 60][min(2, max(0, splits.count - 1))]
+        if i.offRoute, !busy, pretend == nil, Date().timeIntervalSince(lastSearch) > pause { search(from: f.point) }
+    }
+
+    /// First trip and every new route after a wrong turn.
+    private func search(from p: Point) {
+        guard let g = goal else { return }
+        busy = true; lastSearch = Date(); asked += 1
+        let mine = asked
+        Task {
+            defer { if asked == mine { busy = false } }
+            do {
+                if engine == nil {                                  // a new trip: show the ways to go
+                    let all = try await AppleRoute.choices(g.name, p, g.point)
+                    guard asked == mine else { return }        // stopped or changed while waiting
+                    choices = all; gps.stopUpdatingLocation()       // no need for GPS while choosing
+                } else {
+                    // Of the ways from here, take the one that goes the way you're already driving.
+                    let all = try await AppleRoute.choices(g.name, p, g.point)
+                    guard asked == mine else { return }
+                    failed = false; begin(all.first { r in course.map { Route.turn($0, r.heading(at: 0, ahead: 60)) < 60 } ?? true } ?? all[0], again: true)
+                }
+            } catch { if asked == mine, engine != nil { failed = true }; if asked == mine, engine == nil { gps.stopUpdatingLocation(); goal = nil; problem = "Apple Maps couldn't find a route. Check your signal and try again." } }
+        }
+    }
+
+    /// A way was tapped: start counting, float the sign, and open the other maps app if one was picked.
+    public func choose(_ n: Int) {
+        guard choices.indices.contains(n), let g = goal else { return }
+        let r = choices[n]; choices = []; gps.startUpdatingLocation(); begin(r); if let i = info { spread(i, now) }
+        guard let u = partner.link(to: g.point) else { return }
+        #if os(iOS)
+        Task { let up = await float.float(); guard engine != nil else { return }; if up { Phone.open(u) } else { cantFloat = u } }   // only leave once the sign is really floating
+        #else
+        NSWorkspace.shared.open(u)
+        #endif
+    }
+
+    private func begin(_ r: Route, again: Bool = false) {
+        float.on = true
+        if let e = engine { e.replace(route: r) } else { engine = TurnEngine(route: r, learner: Self.saved()) }
+        #if os(iOS)
+        Phone.awake(true)
+        #endif
+        info = engine!.info(now: now)
+        #if os(iOS)
+        lock.start(r.name, info!)
+        #endif
+        clock?.invalidate()
+        clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { guard let self, let e = self.engine, self.pretend == nil else { return }; let i = e.info(now: self.now); self.spread(i, self.now); self.wrapUp(i) }   // fades if GPS stops
+        }
+        // Real traffic times. First the next 20 stretches, then for the whole drive: the turn we're heading to every
+        // minute, and the few after it every 3 minutes.
+        times?.cancel()
+        times = Task { [weak self] in
+            await self?.timeThisTurn(r)                             // the one that matters now; until it's in, the sign shows only miles
+            for i in 0..<min(r.stretches.count, again ? 4 : 20) { guard await self?.freshen(r, i) == true else { return } }
+            var minute = 0
+            while !Task.isCancelled {
+                let soon = self?.info?.guessed == true              // still untimed: try again sooner
+                try? await Task.sleep(for: .seconds(soon ? 20 : 60)); if !soon { minute += 1 }
+                guard let self, !Task.isCancelled, let i = self.info, !i.arrived else { return }
+                await self.timeThisTurn(r); if soon { continue }
+                if minute % 3 == 0 { for j in (i.stretch + 1)..<max(i.stretch + 1, min(r.stretches.count, i.stretch + 5)) { guard await self.freshen(r, j) else { return } } }
+            }
+        }
+    }
+    /// Asks Apple how long it is from here to the next turn.
+    private func timeThisTurn(_ r: Route) async {
+        guard let e = engine, let i = info, !i.offRoute, !i.arrived else { return }
+        let at = e.progress
+        guard let t = try? await AppleRoute.time(r, from: at, to: r.ends[i.stretch]), !Task.isCancelled, e.info(now: now).stretch == i.stretch else { return }
+        // On long stretches, also time just the next two minutes, so a jam far ahead isn't spread over the road here.
+        let split = e.nearPoint, soon: Double? = if let split { try? await AppleRoute.time(r, from: at, to: split) } else { nil }
+        guard !Task.isCancelled, e.info(now: now).stretch == i.stretch else { return }
+        e.refreshCurrent(from: at, seconds: t, near: split.flatMap { s in soon.map { (s, $0) } })
+    }
+    /// Ends a trip nobody ended, so the phone's battery doesn't pay for it.
+    private func wrapUp(_ i: TurnInfo) {
+        let t = now
+        if i.arrived { if arrivedAt == nil { arrivedAt = t }; if t - arrivedAt! > 20 { float.on = false }; if t - arrivedAt! > 180 { stop() }; return }
+        guard let h = here, let g = goal else { return }
+        if resting == nil || resting!.at.meters(to: h) > 60 { resting = (h, t); return }
+        // Parked near the place counts as there after 3 minutes; anywhere else, only after 20, because it could be a jam.
+        if t - resting!.since > (h.meters(to: g.point) < 400 ? 180 : 1200) { stop() }
+    }
+    private func freshen(_ r: Route, _ i: Int) async -> Bool {
+        guard let e = engine, !Task.isCancelled else { return false }
+        if i >= (info?.stretch ?? 0), let t = try? await AppleRoute.time(r, i), !Task.isCancelled { e.refresh(i, seconds: t) }
+        try? await Task.sleep(for: .milliseconds(300))
+        return !Task.isCancelled
+    }
+
+    private var now: Double { Date().timeIntervalSinceReferenceDate }
+    private func say(_ s: String) {
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        #endif
+        voice.speak(AVSpeechUtterance(string: s))
+    }
+    private static func saved() -> Learner {
+        UserDefaults.standard.data(forKey: "learner").flatMap { try? JSONDecoder().decode(Learner.self, from: $0) } ?? Learner()
+    }
+    private func save() {
+        guard pretend == nil, let e = engine, let d = try? JSONEncoder().encode(e.learner) else { return }
+        UserDefaults.standard.set(d, forKey: "learner")
+    }
+
+    /// Lets you see it work without driving: real Apple route, pretend car, 8 times speed. Learns nothing.
+    public func showDemo() {
+        busy = true; problem = nil
+        pretend = Task {
+            do {
+                let r = try await AppleRoute.find("USC", Point(34.0720, -118.3577), Point(34.0224, -118.2851))
+                try Task.checkCancellation(); busy = false; begin(r)
+                var t = now
+                for (i, s) in r.stretches.enumerated() {
+                    let a = r.start(of: i), n = max(1, Int(s.seconds))
+                    for k in 1...n {
+                        try await Task.sleep(for: .milliseconds(125)); t += 1
+                        take(Fix(time: t, point: r.point(at: a + (r.ends[i] - a) * Double(k) / Double(n)), accuracy: 5, speed: (r.ends[i] - a) / Double(n)))
+                    }
+                }
+            } catch { guard !Task.isCancelled else { return }; busy = false; problem = "Apple Maps couldn't find a route. Check your signal and try again." }
+        }
+    }
+}

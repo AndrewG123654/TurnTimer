@@ -1,0 +1,231 @@
+import CoreText
+import SwiftUI
+import TurnCore
+
+/// Every color and letter in the app, taken from road signs: green guide sign, yellow warning sign, white on black.
+public enum Look {
+    public static let green = Color(red: 0, green: 0.40, blue: 0.28), yellow = Color(red: 1, green: 0.80, blue: 0)
+    public static let quiet = Color(white: 0.72), line = Color(white: 0.28)
+    public static let route = Color(red: 0.04, green: 0.45, blue: 1), driven = Color(red: 0.60, green: 0.63, blue: 0.68)
+    /// DIN, the lettering on German road signs. It's on every iPhone and Mac.
+    public static func din(_ size: Double) -> Font { .custom("DINAlternate-Bold", fixedSize: size) }
+    /// How wide words will be. Rows use this to pick a size; SwiftUI's ViewThatFits looped forever on these signs and crashed.
+    static func width(_ s: String, _ size: Double) -> Double {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.init(kCTFontAttributeName as String): CTFontCreateWithName("DINAlternate-Bold" as CFString, size, nil)]))
+        return CTLineGetTypographicBounds(line, nil, nil, nil) + 1
+    }
+}
+
+/// A road sign: a colored plate with a thin border set in from the edge.
+struct Plate<C: View>: View {
+    var hot = false, radius = 20.0, inset = 6.0
+    @ViewBuilder let content: C
+    var body: some View {
+        let ink = hot ? Color.black : .white
+        content.frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(ink)
+            .overlay { RoundedRectangle(cornerRadius: radius - inset).strokeBorder(ink, lineWidth: 3) }
+            .padding(inset).background(hot ? Look.yellow : Look.green, in: .rect(cornerRadius: radius))
+    }
+}
+
+/// The driving screen: what's next and how long, on a sign; then the road. `map` is Apple's live map in the app and pictures of it in the video.
+public struct TurnScreen<M: View>: View {
+    let t: TurnInfo, place: String, arrival: Date, end: () -> Void, map: M
+    public init(t: TurnInfo, place: String, arrival: Date, end: @escaping () -> Void = {}, @ViewBuilder map: () -> M) { self.t = t; self.place = place; self.arrival = arrival; self.end = end; self.map = map() }
+
+    public static var topHeight: Double { 286 }
+    public static var bottomHeight: Double { 76 }
+    /// The sign turns yellow only when it's time to act, and never on a guess.
+    public static func signals(_ t: TurnInfo) -> Bool { !t.arrived && !t.offRoute && !t.stale && !t.guessed && t.seconds <= 22 }
+    private var move: Move { Move(t.instruction) }
+    private var hot: Bool { Self.signals(t) && t.note == nil }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                Plate(hot: hot) { sign }.animation(.easeOut(duration: 0.25), value: hot).padding(.horizontal, 8)
+                NextRow(t: t).padding(.horizontal, 20).frame(height: 48)
+            }.frame(height: Self.topHeight).accessibilityElement(children: .ignore).accessibilityLabel(Words.spoken(t, place: place))
+            map.frame(maxWidth: .infinity, maxHeight: .infinity).clipped().accessibilityHidden(true)
+            bottom.padding(.leading, 20).padding(.trailing, 8).frame(height: Self.bottomHeight)
+        }.foregroundStyle(.white).background(Color.black.ignoresSafeArea())
+    }
+
+    @ViewBuilder private var sign: some View {
+        if t.arrived { message("You\u{2019}ve arrived", place) }
+        else if let n = t.note { let w = Words.says(n); message(w.big, w.small) }
+        else if t.offRoute { message("Rerouting", "Finding a new way") }
+        else {
+            VStack(spacing: 0) {
+                TurnRow(move: move, hot: hot).padding(.horizontal, 14).frame(height: 98)
+                Rectangle().fill(hot ? .black : .white).frame(height: 3)
+                Group {
+                    if t.stale { HStack(alignment: .firstTextBaseline) { Text("No GPS").font(Look.din(52)).fixedSize(); Spacer(minLength: 10); Text(Words.lastSeen(t.seconds)).font(Look.din(21)).multilineTextAlignment(.trailing).lineLimit(2) } }
+                    else {
+                        BigTime(t: t)
+                    }
+                }.padding(.horizontal, 16).frame(maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func message(_ big: String, _ small: String) -> some View {
+        VStack(spacing: 6) { Text(big).font(Look.din(54)); Text(small).font(Look.din(28)) }.lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 16)
+    }
+
+    private var bottom: some View {
+        HStack(spacing: 0) {
+            if t.arrived { Spacer(); button("Done"); Spacer() }
+            else {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(t.offRoute || t.note != nil ? "Arrival time" : "Arrive \(t.stale ? "about " : "")\(arrival.formatted(date: .omitted, time: .shortened))").font(Look.din(27))
+                    Text(t.offRoute || t.note != nil ? "--" : t.total < 10 ? "now" : "in \(Words.time(t.total))").font(Look.din(21)).foregroundStyle(Look.quiet)
+                }.lineLimit(1).minimumScaleFactor(0.8).accessibilityElement(children: .combine)
+                Spacer(minLength: 12); button("End").accessibilityLabel("End trip")
+            }
+        }
+    }
+    private func button(_ word: String) -> some View { Button(action: end) { Text(word).font(Look.din(28)).frame(width: 110, height: 64).contentShape(.rect) }.buttonStyle(.plain) }
+}
+
+/// Giant minutes on the left, miles on the right. Long trips ("1:12 hr") shrink just enough to fit.
+struct BigTime: View {
+    let t: TurnInfo
+    var body: some View {
+        GeometryReader { g in
+            // Until Apple has timed this road, the miles are the big number and no time is shown.
+            let miles = Words.distance(t.meters).split(separator: " ").map(String.init)
+            let c: (number: String, unit: String?) = t.guessed ? (miles[0], miles[1]) : Words.clock(t.seconds), far = t.guessed ? "Timing\u{2026}" : Words.distance(t.meters)
+            let need = Look.width(c.number, 116) + (c.unit.map { Look.width($0, 44) + 9 } ?? 0) + Look.width(far, 44) + 20, k = min(1, g.size.width / need)
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                Text(c.number).font(Look.din(116 * k)).tracking(-2).contentTransition(.numericText()); if let u = c.unit { Text(u).font(Look.din(44 * k)) }
+                Spacer(minLength: 0); Text(far).font(Look.din(44 * k))
+            }.lineLimit(1).frame(width: g.size.width, height: g.size.height)
+        }
+    }
+}
+
+/// The turn itself: arrow, exit number, highway sign, road name. Long names wrap before they shrink.
+struct TurnRow: View {
+    let move: Move, hot: Bool
+    var body: some View {
+        HStack(spacing: 14) {
+            Arrow(move.kind, height: 60)
+            GeometryReader { g in words(g.size.width).frame(width: g.size.width, height: g.size.height, alignment: .leading) }
+        }
+    }
+    private func badgeWidth(_ h: Double) -> Double { move.shield.map { h * ($0.number.count > 2 ? 1.22 : 1) + 10 } ?? 0 }
+    private func words(_ room: Double) -> AnyView {
+        let tag = move.exit.map { Look.width("EXIT \($0)", 21) + 24 } ?? 0
+        let one = [(48.0, 38.0), (42, 32)].first { tag + badgeWidth($0.0) + Look.width(move.title, $0.1) <= room }
+        let left = max(60, room - badgeWidth(36)), wide = Look.width(move.title, 30), fits = wide <= left
+        let size = fits ? 30.0 : wide * 26 / 30 <= left * 1.8 && move.exit == nil ? 26 : 22      // two lines, with slack for where the words break
+        // Only the pieces that exist go in. Empty optional pieces inside nested stacks made SwiftUI redraw forever.
+        let h = one?.0 ?? 36, title = one.map { AnyView(name($0.1, 1)) } ?? AnyView(name(size, fits ? 1 : 2).frame(width: left, alignment: .leading))
+        let line = move.shield.map { s in AnyView(HStack(spacing: 10) { ShieldSign(s: s, height: h); title }) } ?? title
+        guard let e = move.exit else { return line }
+        return one != nil ? AnyView(HStack(spacing: 10) { exitTag(e); line }) : AnyView(VStack(alignment: .leading, spacing: 3) { exitTag(e); line })
+    }
+    private func exitTag(_ e: String) -> some View { Text("EXIT \(e)").font(Look.din(21)).fixedSize().padding(.horizontal, 7).padding(.vertical, 1).overlay { Rectangle().stroke(hot ? .black : .white, lineWidth: 2) } }
+    private func name(_ size: Double, _ lines: Int) -> some View { Text(move.title).font(Look.din(size)).lineLimit(lines) }
+}
+
+/// The turn after this one, and how long after. Words drop away before the type shrinks.
+struct NextRow: View {
+    let t: TurnInfo
+    var body: some View {
+        GeometryReader { g in
+            if !t.arrived, !t.offRoute, t.note == nil, let n = t.upcoming.first { row(Move(n.instruction), t.guessed || t.nextGuessed ? nil : Words.gap(n.seconds - t.seconds), g.size.width).frame(height: g.size.height) }
+        }
+    }
+    private func row(_ next: Move, _ gap: String?, _ room: Double) -> some View {
+        // The same road name twice looks like a mistake, so then say the move instead.
+        let now = Move(t.instruction); var m = next; if m.title == now.title, m.shield == now.shield { m.title = m.action; m.shield = nil }
+        return row(named: m, gap, room)
+    }
+    private func row(named m: Move, _ gap: String?, _ room: Double) -> some View {
+        let fixed = 40 + (m.shield == nil ? 0 : 46.0)
+        func fits(_ then: Bool, _ g: Bool, _ size: Double) -> Bool { fixed + Look.width(m.title, size) + (then ? Look.width("then", size) + 9 : 0) + (g && gap != nil ? Look.width(gap ?? "", size) + 16 : 0) <= room }
+        let pick = [(true, true, 25.0), (false, true, 25), (false, true, 22), (false, false, 25)].first { fits($0.0, $0.1, $0.2) } ?? (false, false, 22)
+        return HStack(spacing: 9) {
+            if pick.0 { Text("then").foregroundStyle(Look.quiet) }
+            Arrow(m.kind, height: 28); if let s = m.shield { ShieldSign(s: s, height: 30) }; Text(m.title)
+            Spacer(minLength: 4); if pick.1, let gap { Text(gap).foregroundStyle(Look.quiet) }
+        }.font(Look.din(pick.2)).lineLimit(1)
+    }
+}
+
+/// The small sign that floats over other apps. 16 by 9, the shape of a floating video window.
+public struct FloatCard: View {
+    let t: TurnInfo, wide: Bool                                  // wide: fills the lock screen's own width
+    public init(t: TurnInfo, wide: Bool = false) { self.t = t; self.wide = wide }
+    public static let size = CGSize(width: 256, height: 144)
+    public var body: some View {
+        let hot = TurnScreen<EmptyView>.signals(t) && t.note == nil, m = Move(t.instruction), miles = Words.distance(t.meters).split(separator: " ").map(String.init)
+        let c: (number: String, unit: String?) = t.guessed ? (miles[0], miles[1]) : Words.clock(t.seconds), far = t.guessed ? "Timing\u{2026}" : Words.distance(t.meters)
+        let instead = t.arrived ? "You\u{2019}ve arrived" : t.note.map { Words.says($0).big } ?? (t.offRoute ? "Rerouting" : nil)
+        Plate(hot: hot, radius: 0, inset: 4) {
+            if let instead { Text(instead).font(Look.din(36)).lineLimit(1).minimumScaleFactor(0.6).padding(10) }
+            else {
+                VStack(spacing: 0) {
+                    HStack(spacing: 9) { Arrow(m.kind, height: 34); if let s = m.shield { ShieldSign(s: s, height: 32) }; Text(m.title).font(Look.din(26)).lineLimit(1).minimumScaleFactor(0.65) }.padding(.horizontal, 10).frame(height: 52)
+                    Rectangle().fill(hot ? .black : .white).frame(height: 2)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        if t.stale { Text("No GPS").font(Look.din(44)); Spacer(minLength: 0) }
+                        else { Text(c.number).font(Look.din(74)).tracking(-1); if let u = c.unit { Text(u).font(Look.din(29)) }; Spacer(minLength: 5); Text(far).font(Look.din(29)) }
+                    }.lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 12).frame(maxHeight: .infinity)
+                }
+            }
+        }.frame(minWidth: Self.size.width, maxWidth: wide ? .infinity : Self.size.width).frame(height: Self.size.height)
+    }
+}
+
+/// A mile marker standing beside the road where that many minutes are left.
+public struct Post: View {
+    let minute: Int
+    public init(minute: Int) { self.minute = minute }
+    public var body: some View {
+        VStack(spacing: -3) { Text("\(minute)").font(Look.din(30)); Text("MIN").font(Look.din(13)) }.foregroundStyle(.white).fixedSize()
+            .padding(.horizontal, 7).padding(.vertical, 3).background(Look.green).border(.white, width: 2).offset(x: 36)
+    }
+}
+
+/// Where the turn is: a yellow warning diamond.
+public struct TurnMark: View {
+    let kind: Move.Kind
+    public init(_ sentence: String) { kind = Move(sentence).kind }
+    public var body: some View {
+        Arrow(kind, height: 25).foregroundStyle(.black).frame(width: 58, height: 58)
+            .background { RoundedRectangle(cornerRadius: 5).fill(Look.yellow).overlay { RoundedRectangle(cornerRadius: 3).inset(by: 2.5).stroke(.black, lineWidth: 2) }.frame(width: 42, height: 42).rotationEffect(.degrees(45)) }
+    }
+}
+
+/// You, pointing the way you're heading. Gray when GPS is lost.
+public struct Puck: View {
+    let lost: Bool
+    public init(lost: Bool = false) { self.lost = lost }
+    public var body: some View {
+        Canvas { g, z in
+            let w = z.width
+            var a = Path(); a.move(to: .init(x: w * 0.5, y: w * 0.08)); a.addLine(to: .init(x: w * 0.87, y: w * 0.9)); a.addLine(to: .init(x: w * 0.5, y: w * 0.73)); a.addLine(to: .init(x: w * 0.13, y: w * 0.9)); a.closeSubpath()
+            g.stroke(a, with: .color(.white), style: .init(lineWidth: w * 0.16, lineJoin: .round)); g.fill(a, with: .color(lost ? .init(white: 0.45) : Look.route))
+        }.frame(width: 50, height: 50).shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+    }
+}
+
+/// Where the map camera sits: turned the way you're heading, far enough out to see about the next minute of road.
+public enum Cam {
+    public static let pitch = 40.0
+    public static func distance(_ t: TurnInfo) -> Double {
+        let perMinute = t.seconds > 5 ? t.meters / t.seconds * 60 : 300
+        return min(3400, max(560, min(perMinute * 2.4, max(560, t.meters * 3))))
+    }
+    public static func heading(_ a: TurnCore.Point, _ b: TurnCore.Point) -> Double {
+        let d = atan2((b.lon - a.lon) * cos(a.lat * .pi / 180), b.lat - a.lat) * 180 / .pi; return d < 0 ? d + 360 : d
+    }
+    /// A little ahead of you, so you sit low on the screen and most of the map is road to come.
+    public static func center(_ here: TurnCore.Point, heading: Double, distance: Double) -> TurnCore.Point {
+        let m = distance * 0.2, r = heading * .pi / 180
+        return .init(here.lat + m * cos(r) / 110_540, here.lon + m * sin(r) / (111_320 * cos(here.lat * .pi / 180)))
+    }
+}

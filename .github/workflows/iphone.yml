@@ -1,0 +1,16 @@
+# Builds an unsigned iPhone app on a free cloud Mac. Runs only when started by hand.
+name: iPhone build
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - run: cd iphone && xcodegen generate
+      - run: xcodebuild -project iphone/TurnTimer.xcodeproj -scheme TurnTimer -configuration Release -sdk iphoneos -destination generic/platform=iOS -derivedDataPath out CODE_SIGNING_ALLOWED=NO build
+      - run: mkdir Payload && cp -R out/Build/Products/Release-iphoneos/TurnTimer.app Payload/ && zip -qr TurnTimer.ipa Payload
+      - uses: actions/upload-artifact@v7
+        with: { name: TurnTimer, path: TurnTimer.ipa, retention-days: 7 }
