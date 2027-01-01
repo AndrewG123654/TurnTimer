@@ -33,6 +33,6 @@ final class Trip: XCTestCase {
         XCUIDevice.shared.press(.home); rest(2); app.activate(); rest(3)
         for n in 0..<16 { shot(String(format: "%02d-drive", 10 + n)); rest(7) }
         let end = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'End'")).firstMatch
-        XCTAssert(end.exists, app.debugDescription); end.tap(); rest(2); shot("30-ended")
+        XCTAssert(end.exists, app.debugDescription); end.tap(); end.tap(); rest(2); shot("30-ended")
     }
 }

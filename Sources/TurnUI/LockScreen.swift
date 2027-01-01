@@ -7,11 +7,11 @@ import WidgetKit
 /// The countdown on the lock screen and in the Dynamic Island, for phones or moments where the floating sign can't show.
 public struct TripActivity: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
-        public var instruction: String, seconds, meters: Double, stale, offRoute, arrived, guessed: Bool, note: TurnInfo.Note?
-        init(_ t: TurnInfo) { instruction = t.instruction; seconds = t.seconds; meters = t.meters; stale = t.stale; offRoute = t.offRoute; arrived = t.arrived; guessed = t.guessed; note = t.note }
-        func info(old: Bool) -> TurnInfo { var t = TurnInfo(instruction: instruction, seconds: seconds, meters: meters, stale: stale || old, offRoute: offRoute, arrived: arrived); t.guessed = guessed; t.note = note; return t }
+        public var instruction: String, seconds, meters: Double, stale, offRoute, arrived, guessed, act, here: Bool, then: String?, note: TurnInfo.Note?
+        init(_ t: TurnInfo) { instruction = t.instruction; seconds = t.seconds; meters = t.meters; stale = t.stale; offRoute = t.offRoute; arrived = t.arrived; guessed = t.guessed; act = t.act; here = t.here; then = t.then; note = t.note }
+        func info(old: Bool) -> TurnInfo { var t = TurnInfo(instruction: instruction, seconds: seconds, meters: meters, stale: stale || old, offRoute: offRoute, arrived: arrived); t.guessed = guessed; t.act = act; t.here = here; t.then = then; t.note = note; return t }
         /// What a person would read. The phone is only told when this changes.
-        var words: String { [instruction, Words.time(seconds), Words.distance(meters), "\(stale)\(offRoute)\(arrived)\(guessed)\(note?.rawValue ?? "")"].joined(separator: "|") }
+        var words: String { [instruction, Words.time(seconds), Words.distance(meters), "\(stale)\(offRoute)\(arrived)\(guessed)\(act)\(here)\(note?.rawValue ?? "")"].joined(separator: "|") }
     }
     public var place: String
 }
@@ -38,7 +38,7 @@ public struct TripActivity: ActivityAttributes {
 
 public struct TripWidget: Widget {
     public init() {}
-    private func clock(_ t: TurnInfo) -> String { t.arrived ? "Here" : t.offRoute || t.stale || t.note != nil ? "--" : t.guessed ? Words.distance(t.meters) : Words.time(t.seconds) }
+    private func clock(_ t: TurnInfo) -> String { t.arrived ? "Here" : t.offRoute || t.stale || t.note != nil ? "--" : t.guessed ? Words.distance(t.meters) : Words.time(t) }
     private func color(_ t: TurnInfo) -> Color { TurnScreen<EmptyView>.signals(t) ? Look.yellow : .white }
     public var body: some WidgetConfiguration {
         ActivityConfiguration(for: TripActivity.self) { c in
@@ -49,7 +49,7 @@ public struct TripWidget: Widget {
                 DynamicIslandExpandedRegion(.bottom) { FloatCard(t: t, wide: true).clipShape(.rect(cornerRadius: 14)) }
             } compactLeading: { Arrow(m.kind, height: 22).foregroundStyle(color(t)) }
             compactTrailing: { Text(clock(t)).font(Look.din(17)).foregroundStyle(color(t)).fixedSize() }
-            minimal: { Text(t.stale || t.offRoute || t.guessed || t.note != nil ? "--" : Words.clock(t.seconds).number).font(Look.din(16)).foregroundStyle(color(t)).minimumScaleFactor(0.6) }
+            minimal: { Text(t.stale || t.offRoute || t.guessed || t.note != nil ? "--" : Words.clock(t).number).font(Look.din(16)).foregroundStyle(color(t)).minimumScaleFactor(0.6) }
         }
     }
 }

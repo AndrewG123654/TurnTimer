@@ -14,6 +14,9 @@ case "fetch":
         do { try await Fetch.all(to: dir); exit(0) } catch { print("Apple said no:", error); exit(1) }
     }
     RunLoop.main.run(until: Date().addingTimeInterval(110)); print("timed out"); exit(1)
+case "whole": // turnsim whole: Apple's time for whole trips against its turn-by-turn times added up
+    Task { @MainActor in await Fetch.whole(); exit(0) }
+    RunLoop.main.run(until: Date().addingTimeInterval(110)); print("timed out"); exit(1)
 case "replay": // turnsim replay <drive files>: real drives from the phone, with our timing and with Apple's own
     var ours: [TripLog.Miss] = [], apples: [TripLog.Miss] = []
     for f in CommandLine.arguments.dropFirst(2) { let l = try JSONDecoder().decode(TripLog.self, from: Data(contentsOf: URL(fileURLWithPath: f))); ours += l.replay(); apples += l.replay(adaptive: false) }
@@ -26,6 +29,13 @@ case "hard": Hard.run(load(), Array(CommandLine.arguments.dropFirst(2)))   // tu
 case "commute": Hard.commute(load(), Array(CommandLine.arguments.dropFirst(2)))   // turnsim commute [seeds from] [seeds to]
 case "icon": // turnsim icon <file.png>
     MainActor.assumeIsolated { let v = ImageRenderer(content: AppIcon()); v.isOpaque = true; let d = CGImageDestinationCreateWithURL(URL(filePath: CommandLine.arguments[2]) as CFURL, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(d, v.cgImage!, nil); precondition(CGImageDestinationFinalize(d)) }
+case "signs": // turnsim signs <file.png>: the floating sign in every state, twice its real size
+    MainActor.assumeIsolated {
+        func t(_ s: String, _ sec: Double, _ m: Double, act: Bool = false, here: Bool = false, stale: Bool = false, then: String? = nil, note: TurnInfo.Note? = nil) -> TurnInfo { var t = TurnInfo(instruction: s, seconds: sec, meters: m, stale: stale, offRoute: false, arrived: false); t.act = act; t.here = here; t.then = then; t.note = note; return t }
+        let a = [t("Turn right onto S La Brea Ave", 95, 650), t("Take exit 9B onto I-110 N", 700, 14000), t("Turn left onto W 3rd St", 20, 180, act: true, then: "Turn right onto The Grove Dr"), t("Turn left onto W 3rd St", 3, 30, act: true, here: true), t("Turn right onto S La Brea Ave", 95, 650, stale: true), t("Turn right onto S La Brea Ave", 95, 650, note: .differentRoute), t("Keep left onto Santa Monica Fwy", 4320, 99000)]
+        let v = VStack(spacing: 12) { ForEach(a.indices, id: \.self) { i in HStack(spacing: 12) { FloatCard(t: a[i], over: "Google Maps"); FloatCard(t: a[i], over: "Google Maps").environment(\.colorScheme, .dark); FloatCard(t: a[i]); FloatCard(t: a[i], wide: true).frame(width: 360) } } }.padding(16).background(.gray)
+        let r = ImageRenderer(content: v); r.scale = 1.2; let d = CGImageDestinationCreateWithURL(URL(filePath: CommandLine.arguments[2]) as CFURL, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(d, r.cgImage!, nil); CGImageDestinationFinalize(d)
+    }
 case "limit": Hard.limit(load(), Array(CommandLine.arguments.dropFirst(2)))
 case "still": // turnsim still <folder> <route number> 2@180 3@15n ...   (n = night)
     NSApplication.shared.setActivationPolicy(.prohibited)

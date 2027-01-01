@@ -14,6 +14,7 @@ public struct RootScreen: View {
     @Environment(\.scenePhase) private var phase
     @State private var left = false
     let demo: Bool
+    @Environment(\.colorScheme) private var scheme
     public init(demo: Bool = false) { self.demo = demo }
 
     public var body: some View {
@@ -22,11 +23,12 @@ public struct RootScreen: View {
             else if !drive.choices.isEmpty { RouteScreen(place: drive.choices[0].name, routes: drive.choices, partner: $drive.partner, back: { drive.stop() }) { drive.choose($0) } }
             else { start }
         }
-            .alert("The sign can\u{2019}t float right now", isPresented: Binding(get: { drive.cantFloat != nil }, set: { if !$0 { drive.cantFloat = nil } }), presenting: drive.cantFloat) { u in
+            .alert(drive.wontOpen ? "Open \(drive.partner.rawValue)?" : "The sign can\u{2019}t float right now", isPresented: Binding(get: { drive.cantFloat != nil }, set: { if !$0 { drive.cantFloat = nil } }), presenting: drive.cantFloat) { u in
                 Button("Stay here", role: .cancel) {}
-                Button("Open \(drive.partner.rawValue)") { Phone.open(u) }
-            } message: { _ in Text("Stay here for the countdown, or open \(drive.partner.rawValue) and check the lock screen for it.") }
+                Button("Open \(drive.partner.rawValue)") { Phone.open(u) { _ in } }
+            } message: { _ in Text(drive.wontOpen ? "The sign will float on top of it." : "Stay here for the countdown, or open \(drive.partner.rawValue) and check the lock screen for it.") }
             .onChange(of: phase) { if phase == .background { left = true } else if phase == .active, left { left = false; drive.float.land() } }
+            .onChange(of: scheme, initial: true) { if phase != .background { drive.float.dark = scheme == .dark } }
             .onChange(of: words) { forget() }
             .task(id: words) {                                    // search as you type, after a short pause
                 guard words.count > 2, words != searched, !drive.busy, drive.engine == nil else { return }
@@ -128,7 +130,7 @@ struct LiveMap: View {
                 MapPolyline(coordinates: road(0, progress)).stroke(Look.driven, style: .init(lineWidth: 6, lineCap: .round, lineJoin: .round))
                 MapPolyline(coordinates: road(progress, route.length)).stroke(.white, style: .init(lineWidth: 15, lineCap: .round, lineJoin: .round))
                 MapPolyline(coordinates: road(progress, route.length)).stroke(Look.route, style: .init(lineWidth: 10, lineCap: .round, lineJoin: .round))
-                if !t.arrived, t.meters > 40 { Annotation("", coordinate: at(route.point(at: t.turnAt))) { TurnMark(t.instruction) } }
+                if !t.arrived, t.meters > 40 { Annotation("", coordinate: at(route.point(at: t.turnAt))) { TurnMark(t.instruction, hot: TurnScreen<EmptyView>.signals(t)) } }
                 let marks = Words.marks(t, from: progress)
                 ForEach(marks, id: \.minute) { p in Annotation("", coordinate: at(route.point(at: p.along))) { Post(minute: p.minute) } }
             }

@@ -29,7 +29,7 @@ public struct StartScreen: View {
                         if busy { Button("Cancel", action: cancel).buttonStyle(.plain).font(type(20)).frame(minWidth: 80, minHeight: 48) }
                     }.frame(minHeight: 72)
                 }
-                if places.isEmpty, words.isEmpty, !busy, problem == nil { Text("See the minutes to your next turn.").font(type(22)).foregroundStyle(Look.quiet).padding(.top, 24) }
+                if places.isEmpty, words.isEmpty, !busy, problem == nil { Text("See the minutes to your next turn. Works over Google Maps, Waze and Apple Maps.").font(type(22)).foregroundStyle(Look.quiet).padding(.top, 24) }
                 if recent, !places.isEmpty, !busy { Text("Recent").font(type(20)).padding(.top, 28).accessibilityAddTraits(.isHeader) }
                 ForEach(Array(places.enumerated()), id: \.offset) { n, p in
                     Button { go(n) } label: { row(p) }.buttonStyle(.plain).disabled(busy)
@@ -45,11 +45,11 @@ public struct StartScreen: View {
         VStack(alignment: .leading, spacing: 12) {
             if let last {
                 HStack(spacing: 12) {
-                    Text("Last drive: usually \(Int(last.miss.rounded())) sec off").font(type(20)).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 0)
+                    Text("Last drive: off by about \(Int(last.miss.rounded())) sec").font(type(20)).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 0)
                     ShareLink(item: last.file) { Text("Share").font(type(20)).underline().frame(minWidth: 60, minHeight: 48, alignment: .trailing).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Share last drive").accessibilityHint("The file shows where you drove")
                 }
             }
-            Text("Follow road signs over this app.").font(type(17)).foregroundStyle(Look.quiet)
+            Text("If a road sign disagrees, trust the road sign.").font(type(17)).foregroundStyle(Look.quiet)
             Button(action: demo) { Text("Watch a practice drive").font(type(20)).padding(big ? 16 : 0).frame(maxWidth: .infinity, minHeight: 56).overlay { RoundedRectangle(cornerRadius: 8).stroke(Look.quiet, lineWidth: 2) }.contentShape(.rect) }
                 .buttonStyle(.plain).disabled(busy)
         }
@@ -64,7 +64,7 @@ public struct StartScreen: View {
     }
 
     private func row(_ p: Place) -> some View {
-        let far = p.meters.map { Text(Words.distance($0)).font(type(20)).monospacedDigit().foregroundStyle(Look.quiet) }
+        let far = p.meters.map { Text(Words.nearby($0)).font(type(20)).monospacedDigit().foregroundStyle(Look.quiet) }
         return HStack(alignment: .firstTextBaseline, spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(p.name).font(type(22)).lineLimit(big ? 4 : 2); Text(p.address).font(type(17)).foregroundStyle(Look.quiet).lineLimit(big ? 4 : 1)

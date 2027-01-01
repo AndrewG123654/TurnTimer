@@ -5,7 +5,7 @@ import TurnUI
     #if os(iOS)
     init() {
         Phone.awake = { UIApplication.shared.isIdleTimerDisabled = $0 }
-        Phone.open = { UIApplication.shared.open($0) }
+        Phone.open = { u, done in UIApplication.shared.open(u, options: [:], completionHandler: done) }
     }
     #endif
     var body: some Scene {

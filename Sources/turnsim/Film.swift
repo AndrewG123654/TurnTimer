@@ -39,7 +39,7 @@ import TurnUI
             Image(nsImage: shot.image).resizable()
             behind.stroke(Look.driven, style: .init(lineWidth: 6, lineCap: .round, lineJoin: .round))
             if !s.t.offRoute { way.stroke(.white, style: .init(lineWidth: 15, lineCap: .round, lineJoin: .round)); way.stroke(Look.route, style: .init(lineWidth: 10, lineCap: .round, lineJoin: .round))
-            if !s.t.arrived, s.t.meters > 40 { TurnMark(s.t.instruction).position(dot(s.t.turnAt)) }
+            if !s.t.arrived, s.t.meters > 40 { TurnMark(s.t.instruction, hot: s.t.act).position(dot(s.t.turnAt)) }
             ForEach(posts, id: \.0) { Post(minute: $0.0).position($0.1) } }
             Puck(lost: s.t.stale && !s.t.arrived).position(dot(s.progress))
         }.frame(width: mapSize.width, height: mapSize.height)

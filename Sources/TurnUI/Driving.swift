@@ -6,7 +6,7 @@ import TurnCore
 
 /// Things only the app itself may ask of the phone. The lock screen countdown shares this code and isn't allowed to.
 @MainActor public enum Phone {
-    public static var awake: (Bool) -> Void = { _ in }, open: (URL) -> Void = { _ in }
+    public static var awake: (Bool) -> Void = { _ in }, open: (URL, @escaping (Bool) -> Void) -> Void = { _, _ in }
 }
 
 /// Notes for the robot tester (iphone/Tests). Does nothing on a real phone.
@@ -40,6 +40,7 @@ enum Testing {
     @Published public private(set) var here: Point?
     public private(set) var course: Double?                        // which way you're moving, for the map when you've left the route
     @Published public var cantFloat: URL?                          // the sign couldn't float; holds the maps app that was about to open
+    public var wontOpen = false                                    // the sign is fine, but the phone refused to open the maps app
     @Published public private(set) var engine: TurnEngine?
     @Published public private(set) var busy = false
     @Published public var problem: String?
@@ -57,7 +58,7 @@ enum Testing {
         var i = new
         // Two splits from our route in 5 minutes means the other maps app is going another way. Say that instead of counting to a turn you won't take.
         if partner != .none, splits.count > 1, let l = splits.last, t - l < 90 { i.note = .differentRoute } else if i.offRoute, failed { i.note = .noSignal }
-        info = i; float.show(i, now: t)
+        info = i; float.over = quietly ? partner.rawValue : nil; float.show(i, now: t)
         #if os(iOS)
         lock.show(i, now: t)
         #endif
@@ -109,7 +110,7 @@ enum Testing {
     public func stop() {
         save(); gps.stopUpdatingLocation(); clock?.invalidate(); times?.cancel(); giveUp?.cancel(); pretend?.cancel(); pretend = nil; voice.stopSpeaking(at: .immediate)
         asked += 1; engine = nil; info = nil; log = nil; goal = nil; choices = []; float.on = false; waiting = false; busy = false
-        splits = []; failed = false; resting = nil; arrivedAt = nil; course = nil; cantFloat = nil
+        splits = []; failed = false; resting = nil; arrivedAt = nil; course = nil; cantFloat = nil; here = nil     // the practice drive's pretend spot must not linger
         rest()
         #if os(iOS)
         lock.stop()
@@ -167,7 +168,7 @@ enum Testing {
                 if engine == nil {                                  // a new trip: show the ways to go
                     let all = try await AppleRoute.choices(g.name, p, g.point)
                     guard asked == mine else { return }        // stopped or changed while waiting
-                    choices = all; gps.stopUpdatingLocation()       // no need for GPS while choosing
+                    choices = all.sorted { ($0.trip / 60).rounded() < ($1.trip / 60).rounded() }; gps.stopUpdatingLocation()       // no need for GPS while choosing
                 } else {
                     // Of the ways from here, take the one that goes the way you're already driving.
                     let all = try await AppleRoute.choices(g.name, p, g.point)
@@ -184,12 +185,22 @@ enum Testing {
         let r = choices[n]; choices = []; gps.startUpdatingLocation(); begin(r); if let i = info { spread(i, now) }
         guard let u = partner.link(to: g.point) else { return }
         #if os(iOS)
-        Task { let up = await float.float(); guard engine != nil else { return }; if up { Phone.open(u) } else { cantFloat = u } }   // only leave once the sign is really floating
+        Task {
+            let up = await float.ready(); guard engine != nil else { return }
+            if up { leave(u, tries: 2) } else { wontOpen = false; cantFloat = u }        // only leave if the sign will really float
+        }
         #else
         NSWorkspace.shared.open(u)
         #endif
     }
 
+    /// Opens the maps app. If the phone refuses twice, asks for a tap instead of leaving you waiting.
+    private func leave(_ u: URL, tries: Int) {
+        Phone.open(u) { ok in Task { @MainActor in
+            guard !ok, self.engine != nil else { return }
+            if tries > 1 { try? await Task.sleep(for: .seconds(1)); self.leave(u, tries: tries - 1) } else { self.wontOpen = true; self.cantFloat = u }
+        } }
+    }
     private func begin(_ r: Route, again: Bool = false) {
         Testing.route(r, again: again)
         float.on = true
@@ -218,6 +229,7 @@ enum Testing {
                 try? await Task.sleep(for: .seconds(soon ? 20 : 60)); if !soon { minute += 1 }
                 guard let self, !Task.isCancelled, let i = self.info, !i.arrived else { return }
                 await self.timeThisTurn(r); if soon { continue }
+                if minute % 3 == 0, let e = self.engine { let at = e.progress; if let whole = try? await AppleRoute.time(r, from: at, to: r.length), !Task.isCancelled, !(self.info?.offRoute ?? true) { e.refreshTrip(seconds: whole, from: at) } }
                 if minute % 3 == 0 { for j in (i.stretch + 1)..<max(i.stretch + 1, min(r.stretches.count, i.stretch + 5)) { guard await self.freshen(r, j) else { return } } }
             }
         }

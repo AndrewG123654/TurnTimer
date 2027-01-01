@@ -22,9 +22,9 @@ public struct RouteScreen: View {
             ForEach(Array(routes.enumerated()), id: \.offset) { n, r in
                 Button { go(n) } label: {
                     Plate(radius: 16, inset: 5) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        HStack(spacing: 6) {
                             VStack(alignment: .leading, spacing: 2) { Text(r.way).font(Look.din(28)).lineLimit(1).minimumScaleFactor(0.6); Text(Words.distance(r.length)).font(Look.din(21)) }
-                            Spacer(minLength: 10); let c = Words.clock(r.trip); Text(c.number).font(Look.din(50)); if let u = c.unit { Text(u).font(Look.din(24)) }
+                            Spacer(minLength: 10); let c = Words.clock(r.trip); HStack(alignment: .firstTextBaseline, spacing: 6) { Text(c.number).font(Look.din(50)); if let u = c.unit { Text(u).font(Look.din(24)) } }
                         }.padding(.horizontal, 14).padding(.vertical, 12)
                     }.fixedSize(horizontal: false, vertical: true)
                 }.buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityHint("Starts this route")

@@ -5,6 +5,7 @@ import TurnCore
 /// Every color and letter in the app, taken from road signs: green guide sign, yellow warning sign, white on black.
 public enum Look {
     public static let green = Color(red: 0, green: 0.40, blue: 0.28), yellow = Color(red: 1, green: 0.80, blue: 0)
+    public static let amber = Color(red: 0.86, green: 0.63, blue: 0)     // the yellow at night, so it doesn't glare
     public static let quiet = Color(white: 0.72), line = Color(white: 0.28)
     public static let route = Color(red: 0.04, green: 0.45, blue: 1), driven = Color(red: 0.60, green: 0.63, blue: 0.68)
     /// DIN, the lettering on German road signs. It's on every iPhone and Mac.
@@ -18,13 +19,14 @@ public enum Look {
 
 /// A road sign: a colored plate with a thin border set in from the edge.
 struct Plate<C: View>: View {
-    var hot = false, radius = 20.0, inset = 6.0
+    var hot = false, trouble = false, radius = 20.0, inset = 6.0
+    @Environment(\.colorScheme) private var light
     @ViewBuilder let content: C
     var body: some View {
         let ink = hot ? Color.black : .white
         content.frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(ink)
             .overlay { RoundedRectangle(cornerRadius: radius - inset).strokeBorder(ink, lineWidth: 3) }
-            .padding(inset).background(hot ? Look.yellow : Look.green, in: .rect(cornerRadius: radius))
+            .padding(inset).background(hot ? (light == .dark ? Look.amber : Look.yellow) : trouble ? .black : Look.green, in: .rect(cornerRadius: radius))
     }
 }
 
@@ -36,14 +38,17 @@ public struct TurnScreen<M: View>: View {
     public static var topHeight: Double { 286 }
     public static var bottomHeight: Double { 76 }
     /// The sign turns yellow only when it's time to act, and never on a guess.
-    public static func signals(_ t: TurnInfo) -> Bool { !t.arrived && !t.offRoute && !t.stale && !t.guessed && t.seconds <= 22 }
+    public static func signals(_ t: TurnInfo) -> Bool { !t.arrived && !t.offRoute && !t.stale && t.act }
+    /// No number to trust right now. Green always means a live countdown.
+    static func troubled(_ t: TurnInfo) -> Bool { !t.arrived && (t.stale || t.offRoute || t.note != nil) }
+    @State private var sure = false
     private var move: Move { Move(t.instruction) }
     private var hot: Bool { Self.signals(t) && t.note == nil }
 
     public var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                Plate(hot: hot) { sign }.animation(.easeOut(duration: 0.25), value: hot).padding(.horizontal, 8)
+                Plate(hot: hot, trouble: Self.troubled(t)) { sign }.animation(.easeOut(duration: 0.25), value: hot).padding(.horizontal, 8)
                 NextRow(t: t).padding(.horizontal, 20).frame(height: 48)
             }.frame(height: Self.topHeight).accessibilityElement(children: .ignore).accessibilityLabel(Words.spoken(t, place: place))
             map.frame(maxWidth: .infinity, maxHeight: .infinity).clipped().accessibilityHidden(true)
@@ -86,7 +91,10 @@ public struct TurnScreen<M: View>: View {
                     Button { muted.wrappedValue.toggle() } label: { Image(systemName: muted.wrappedValue ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 25)).frame(width: 64, height: 64).contentShape(.rect) }
                         .buttonStyle(.plain).accessibilityLabel(muted.wrappedValue ? "Turn voice on" : "Turn voice off")
                 }
-                button("End").accessibilityLabel("End trip")
+                // One bump in a mount shouldn't end the trip, so it takes two taps.
+                Button { if sure { end() } else { sure = true } } label: { Text(sure ? "Sure?" : "End").font(Look.din(28)).frame(width: 80, height: 64).contentShape(.rect) }.buttonStyle(.plain)
+                    .padding(.leading, 12).accessibilityLabel(sure ? "End trip, tap again to end it" : "End trip")
+                    .task(id: sure) { if sure { try? await Task.sleep(for: .seconds(3)); if !Task.isCancelled { sure = false } } }
             }
         }
     }
@@ -100,13 +108,24 @@ struct BigTime: View {
         GeometryReader { g in
             // Until Apple has timed this road, the miles are the big number and no time is shown.
             let miles = Words.distance(t.meters).split(separator: " ").map(String.init)
-            let c: (number: String, unit: String?) = t.guessed ? (miles[0], miles[1]) : Words.clock(t.seconds), far = t.guessed ? "Timing\u{2026}" : Words.distance(t.meters)
-            let need = Look.width(c.number, 116) + (c.unit.map { Look.width($0, 44) + 9 } ?? 0) + Look.width(far, 44) + 20, k = min(1, g.size.width / need)
+            let c: (number: String, unit: String?) = t.guessed ? (miles[0], miles[1]) : Words.clock(t), far = t.guessed ? "Timing\u{2026}" : Words.distance(t.meters)
+            let need = Count.width(c.number, 116) + (c.unit.map { Look.width($0, 44) + 9 } ?? 0) + Look.width(far, 44) + 20, k = min(1, g.size.width / need)
             HStack(alignment: .firstTextBaseline, spacing: 9) {
-                Text(c.number).font(Look.din(116 * k)).tracking(-2).contentTransition(.numericText()); if let u = c.unit { Text(u).font(Look.din(44 * k)) }
+                Count(words: c.number, size: 116 * k).contentTransition(c.unit == nil ? .identity : .numericText()).id(c.unit == nil).transition(.identity); if let u = c.unit { Text(u).font(Look.din(44 * k)) }
                 Spacer(minLength: 0); Text(far).font(Look.din(44 * k))
             }.lineLimit(1).frame(width: g.size.width, height: g.size.height)
         }
+    }
+}
+
+/// The big number. A half is drawn small and high, or "1\u{00BD}" looks like eleven over two.
+struct Count: View {
+    let words: String, size: Double
+    private static let half = "\u{00BD}"
+    static func width(_ s: String, _ size: Double) -> Double { s.hasSuffix(half) ? Look.width(String(s.dropLast()), size) + Look.width(half, size * 0.62) - size * 0.06 : Look.width(s, size) }
+    var body: some View {
+        if words.hasSuffix(Self.half) { HStack(alignment: .firstTextBaseline, spacing: -size * 0.06) { Text(words.dropLast()).font(Look.din(size)).tracking(-size / 58); Text(Self.half).font(Look.din(size * 0.62)).baselineOffset(size * 0.27) }.fixedSize() }
+        else { Text(words).font(Look.din(size)).tracking(-size / 58) }
     }
 }
 
@@ -161,27 +180,50 @@ struct NextRow: View {
 }
 
 /// The small sign that floats over other apps. 16 by 9, the shape of a floating video window.
+/// Over a maps app, which already names the road, the room goes to the arrow, the time and the miles.
 public struct FloatCard: View {
-    let t: TurnInfo, wide: Bool                                  // wide: fills the lock screen's own width
-    public init(t: TurnInfo, wide: Bool = false) { self.t = t; self.wide = wide }
+    let t: TurnInfo, wide: Bool, over: String?                   // wide: fills the lock screen's own width. over: the maps app giving directions
+    public init(t: TurnInfo, wide: Bool = false, over: String? = nil) { self.t = t; self.wide = wide; self.over = over }
     public static let size = CGSize(width: 256, height: 144)
+    private var hot: Bool { TurnScreen<EmptyView>.signals(t) && t.note == nil }
+    private var move: Move { Move(t.instruction) }
+    private var big: (number: String, unit: String?) { if t.guessed { let m = Words.distance(t.meters).split(separator: " ").map(String.init); return (m[0], m[1]) }; return Words.clock(t) }
+    private var far: String { t.guessed ? "Timing\u{2026}" : Words.distance(t.meters) }
+    private var instead: String? {
+        if t.arrived { return "You\u{2019}ve arrived" }
+        if t.note == .differentRoute { return "Follow \(over ?? "your maps app")" }
+        return t.note.map { Words.says($0).big } ?? (t.offRoute ? "Rerouting" : nil)
+    }
     public var body: some View {
-        let hot = TurnScreen<EmptyView>.signals(t) && t.note == nil, m = Move(t.instruction), miles = Words.distance(t.meters).split(separator: " ").map(String.init)
-        let c: (number: String, unit: String?) = t.guessed ? (miles[0], miles[1]) : Words.clock(t.seconds), far = t.guessed ? "Timing\u{2026}" : Words.distance(t.meters)
-        let instead = t.arrived ? "You\u{2019}ve arrived" : t.note.map { Words.says($0).big } ?? (t.offRoute ? "Rerouting" : nil)
-        Plate(hot: hot, radius: 0, inset: 4) {
+        Plate(hot: hot, trouble: TurnScreen<EmptyView>.troubled(t), radius: wide ? 20 : 0, inset: 4) {
             if let instead { Text(instead).font(Look.din(36)).lineLimit(1).minimumScaleFactor(0.6).padding(10) }
-            else {
-                VStack(spacing: 0) {
-                    HStack(spacing: 9) { Arrow(m.kind, height: 34); if let s = m.shield { ShieldSign(s: s, height: 32) }; Text(m.title).font(Look.din(26)).lineLimit(1).minimumScaleFactor(0.65) }.padding(.horizontal, 10).frame(height: 52)
-                    Rectangle().fill(hot ? .black : .white).frame(height: 2)
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        if t.stale { Text("No GPS").font(Look.din(44)); Spacer(minLength: 0) }
-                        else { Text(c.number).font(Look.din(74)).tracking(-1); if let u = c.unit { Text(u).font(Look.din(29)) }; Spacer(minLength: 5); Text(far).font(Look.din(29)) }
-                    }.lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 12).frame(maxHeight: .infinity)
-                }
-            }
+            else if over != nil, !wide { bare }
+            else { named }
         }.frame(minWidth: Self.size.width, maxWidth: wide ? .infinity : Self.size.width).frame(height: Self.size.height)
+    }
+    private var number: some View {
+        // Sizes are worked out, not left to shrink, so the number and its unit stay in proportion.
+        let room = 160.0, k = min(1, room / (Count.width(big.number, 82) + (big.unit.map { Look.width($0, 32) + 5 } ?? 0)))
+        return HStack(alignment: .firstTextBaseline, spacing: 5) { Count(words: big.number, size: 82 * k); if let u = big.unit { Text(u).font(Look.din(32 * k)) } }
+    }
+    private var bare: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) { Arrow(move.kind, height: 54); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(44)) } else { number } }.frame(height: 80)
+            HStack(spacing: 8) {
+                if hot, let n = t.then { Text("then").font(Look.din(30)); Arrow(Move(n).kind, height: 34) } else if let s = move.shield { ShieldSign(s: s, height: 36) }
+                Spacer(minLength: 0); Text(far).font(Look.din(38))
+            }.frame(height: 44)
+        }.lineLimit(1).padding(.horizontal, 10)
+    }
+    private var named: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 9) { Arrow(move.kind, height: 38); if let s = move.shield { ShieldSign(s: s, height: 32) }; Text(move.title).font(Look.din(26)).lineLimit(1).minimumScaleFactor(0.65); Spacer(minLength: 0); if wide, hot, let n = t.then { Text("then").font(Look.din(22)); Arrow(Move(n).kind, height: 28) } }.padding(.horizontal, 12).frame(height: 52)
+            Rectangle().fill(hot ? .black : .white).frame(height: 2)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                if t.stale { Text("No GPS").font(Look.din(44)); Spacer(minLength: 0) }
+                else { Count(words: big.number, size: 74); if let u = big.unit { Text(u).font(Look.din(29)) }; Spacer(minLength: 5); Text(far).font(Look.din(32)) }
+            }.lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 12).frame(maxHeight: .infinity)
+        }
     }
 }
 
@@ -195,13 +237,13 @@ public struct Post: View {
     }
 }
 
-/// Where the turn is: a yellow warning diamond.
+/// Where the turn is: a diamond, yellow when the sign is.
 public struct TurnMark: View {
-    let kind: Move.Kind
-    public init(_ sentence: String) { kind = Move(sentence).kind }
+    let kind: Move.Kind, hot: Bool
+    public init(_ sentence: String, hot: Bool = false) { kind = Move(sentence).kind; self.hot = hot }
     public var body: some View {
-        Arrow(kind, height: 25).foregroundStyle(.black).frame(width: 58, height: 58)
-            .background { RoundedRectangle(cornerRadius: 5).fill(Look.yellow).overlay { RoundedRectangle(cornerRadius: 3).inset(by: 2.5).stroke(.black, lineWidth: 2) }.frame(width: 42, height: 42).rotationEffect(.degrees(45)) }
+        Arrow(kind, height: 25).foregroundStyle(hot ? .black : .white).frame(width: 58, height: 58)
+            .background { RoundedRectangle(cornerRadius: 5).fill(hot ? Look.yellow : Look.green).overlay { RoundedRectangle(cornerRadius: 3).inset(by: 2.5).stroke(hot ? .black : .white, lineWidth: 2) }.frame(width: 42, height: 42).rotationEffect(.degrees(45)) }
     }
 }
 

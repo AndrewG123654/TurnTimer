@@ -62,9 +62,31 @@ enum Checks {
             for f in d.fixes { o = e.update(f).offRoute || o }; if o { falseOff += 1 }; if !e.info(now: 0).arrived { notArrived += 1 } } }
         ok("500 drives, none wrongly off-route", falseOff == 0, "(\(falseOff))"); ok("500 drives all arrive", notArrived == 0, "(\(notArrived))")
 
+        // 3b. Parked phones send few fixes: that isn't lost GPS. Moving and silent is.
+        do {
+            let a = r.point(at: 60), still = TurnEngine(route: r), moving = TurnEngine(route: r)
+            still.update(Fix(time: 100, point: a, accuracy: 5, speed: 0)); moving.update(Fix(time: 100, point: a, accuracy: 5, speed: 12))
+            ok("parked isn't lost GPS, moving and silent is", !still.info(now: 130).stale && still.info(now: 150).stale && moving.info(now: 106).stale)
+        }
+        // 3c. Yellow comes with the voice, never goes back to green before the turn, and "Now" means now.
+        do {
+            var back = 0, early = 0, silent = 0, turns = 0
+            for q in routes { for seed in 1...6 { let e = TurnEngine(route: q); var was = false, at = -1
+                for f in Drive(q, me, seed: seed).fixes { let i = e.update(f); if i.offRoute || i.arrived { continue }
+                    if i.stretch != at { at = i.stretch; was = false; turns += 1 }
+                    if was, !i.act { back += 1 }; was = i.act
+                    if i.here, i.meters > 150 { early += 1 }; if let s = i.say, s.hasPrefix("In "), !s.contains("about"), !i.act { silent += 1 } } } }
+            ok("yellow stays on until the turn, and the voice never beats it", back == 0 && silent == 0, "(\(turns) turns, back \(back), voice first \(silent))"); ok("\"Now\" only at the turn", early == 0, "(\(early))")
+        }
+        // 3d. The arrival time keeps Apple's whole-trip time, even after the shorter turn-by-turn times come in.
+        do {
+            var g = r; for i in g.stretches.indices { g.stretches[i].guessed = true }
+            let e = TurnEngine(route: g), before = e.info(now: 0).total; for i in g.stretches.indices { e.refresh(i, seconds: g.stretches[i].seconds * 0.9) }
+            ok("arrival time doesn't shrink when turns get timed", abs(e.info(now: 0).total / before - 1) < 0.03, String(format: "(%.1f, then %.1f min)", before / 60, e.info(now: 0).total / 60))
+        }
         // 4. GPS drops out for 40 seconds (tunnel, garage).
         let t = Drive(r, me, seed: 9, dropGPS: 300...340), e2 = TurnEngine(route: r); var after = Double.nan
-        for f in t.fixes { if f.time == 341 { ok("screen fades when GPS stops", e2.info(now: 340).stale) }
+        for f in t.fixes { if f.time == 341 { ok("screen fades when GPS stops", e2.info(now: 346).stale) }
             e2.update(f); if f.time == 350 { after = abs(e2.progress - t.truth[349]) } }
         ok("finds itself again after GPS returns", after < 60, String(format: "(%.0f m)", after))
 

@@ -9,6 +9,7 @@ import TurnCore
     public let layer = AVSampleBufferDisplayLayer()
     private var pip: AVPictureInPictureController?, last = "", lastDrawn = -1.0
     public private(set) var problem: String?
+    public var over: String?, dark = false                        // the maps app underneath, and night colors
     /// Turned on only during a drive.
     public var on = false { didSet { if on != oldValue { on ? start() : stop() } } }
 
@@ -28,16 +29,15 @@ import TurnCore
         #endif
     }
     private func stop() { pip?.stopPictureInPicture(); pip = nil; last = ""; lastDrawn = -1; layer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil) }
-    /// Floats the sign now and says whether it worked, so nobody drives off without it.
-    public func float() async -> Bool {
+    /// Waits until the phone is ready to float the sign. It floats by itself the moment you leave the app. Starting it here
+    /// first, then opening a maps app, worked in simulators but left people stuck on this screen on a real iPhone.
+    public func ready() async -> Bool {
         func wait(_ seconds: Double, _ done: () -> Bool) async { let end = Date().addingTimeInterval(seconds); while !done(), Date() < end { try? await Task.sleep(for: .milliseconds(100)) } }
         guard on, pip != nil else { return false }
         await wait(3) { pip?.isPictureInPicturePossible ?? true }
         pip?.invalidatePlaybackState()                           // or it can open showing a paused video
-        pip?.startPictureInPicture()
-        await wait(2) { floating }
-        Testing.note("float: supported \(AVPictureInPictureController.isPictureInPictureSupported()) floating \(floating) \(problem ?? "")")
-        return floating
+        Testing.note("float: supported \(AVPictureInPictureController.isPictureInPictureSupported()) possible \(pip?.isPictureInPicturePossible ?? false) \(problem ?? "")")
+        return pip?.isPictureInPicturePossible ?? false
     }
     /// Back in the app, the big sign is right there, so the small one would only cover it.
     public func land() { if floating { pip?.stopPictureInPicture() } }
@@ -46,16 +46,16 @@ import TurnCore
     /// Draws the sign when it has changed, and at least every few seconds so the window never goes blank.
     public func show(_ t: TurnInfo, now: Double) {
         guard on else { return }
-        let words = [t.instruction, Words.spoken(t, place: ""), "\(TurnScreen<EmptyView>.signals(t))\(t.guessed)"].joined(separator: "|")
+        let words = [t.instruction, Words.spoken(t, place: ""), "\(TurnScreen<EmptyView>.signals(t))\(t.guessed)\(dark)\(over ?? "")"].joined(separator: "|")
         let r = layer.sampleBufferRenderer, dropped = r.status == .failed || r.requiresFlushToResumeDecoding      // the phone can drop the picture when the app leaves the screen or locks
-        guard dropped || words != last || now - lastDrawn > 5, let frame = Self.picture(t) else { return }        // drawing is the costly part
+        guard dropped || words != last || now - lastDrawn > 5, let frame = Self.picture(t, over: over, dark: dark) else { return }        // drawing is the costly part
         last = words; lastDrawn = now
         if dropped { r.flush() }
         if let b = Self.sample(frame) { r.enqueue(b) }
         Testing.note("float picture: status \(r.status.rawValue) \(r.error?.localizedDescription ?? "") frame \(layer.frame) floating \(floating)")
     }
 
-    static func picture(_ t: TurnInfo) -> CVPixelBuffer? {
+    static func picture(_ t: TurnInfo, over: String?, dark: Bool) -> CVPixelBuffer? {
         let scale = 3.0, w = Int(FloatCard.size.width * scale), h = Int(FloatCard.size.height * scale)
         var made: CVPixelBuffer?
         CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferCGBitmapContextCompatibilityKey: true] as CFDictionary, &made)
@@ -64,7 +64,7 @@ import TurnCore
         let row = CVPixelBufferGetBytesPerRow(b)
         guard let base = CVPixelBufferGetBaseAddress(b), let g = CGContext(data: base, width: w, height: h, bitsPerComponent: 8, bytesPerRow: row, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
         g.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1)); g.fill(CGRect(x: 0, y: 0, width: w, height: h)); g.scaleBy(x: scale, y: scale)
-        ImageRenderer(content: FloatCard(t: t)).render(rasterizationScale: scale) { _, draw in draw(g) }
+        ImageRenderer(content: FloatCard(t: t, over: over).environment(\.colorScheme, dark ? .dark : .light)).render(rasterizationScale: scale) { _, draw in draw(g) }
         return b
     }
     static func sample(_ b: CVPixelBuffer) -> CMSampleBuffer? {
