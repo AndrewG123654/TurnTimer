@@ -6,7 +6,7 @@ Started Dec 29 2026. Research and reasons: `~/reports/phone-agent-research-2026-
 - `TurnTimerApp`: search a place, live Apple map with traffic, countdown, voice, new route when you leave the road, remembers how you drive. Compiles for this Mac. Only its pretend drive has been run; GPS, search, voice and rerouting are untested. Dec 31: fixed the map falling behind the car (the glide was longer than the time between positions).
 - Countdown engine (`TurnCore`): handles tunnels, blurry GPS, red lights, wrong turns, U-turns and routes that pass the same spot twice. Shows "No GPS" and "Rerouting". Doesn't learn from parking, long stops or guessed times.
 - Traffic: the turn you're heading to is re-timed every minute, the next few every 3 minutes. If traffic changes a lot mid-stretch, that stretch isn't used for learning.
-- Voice: "No turns for about 13 minutes", a 2-minute warning, a 1-minute warning before freeway exits, then the turn itself.
+- Voice: "No turns for about 13 minutes", a 2-minute warning, a 1-minute warning before freeway exits, "In 800 feet, turn right...", then "Turn right" at the turn. `turnsim voice` lists every line. Mute is next to End.
 - Picking a route: up to 3 routes shown as signs, so the card counts to the same turns as the maps app. "Show the map in" opens the trip in Google Maps, Waze or Apple Maps. A copied link from any of them can be pasted in as the destination.
 - Floating card (picture in picture): written in `FloatWindow.swift`, never run, because it only works on a real iPhone.
 - Demo video: `demo/turn-timer-demo.mp4` (road sign look). The first version is `demo/turn-timer-demo-v1.mp4`.
@@ -40,7 +40,7 @@ Who it's for and whether anyone pays: r29 in the research folder. Short version:
 A helper that knows the exact traffic, every light's average wait and the driver's habit, but not the future, still misses by 16-18 s at 2 min and 13-14 s at 1 min. We're at 21-22 and 16-17. Asking Apple for traffic sooner when the pace suddenly changes was tried and made no difference. Real drives are the next step, not more tuning.
 
 ## Not done
-1. Nothing has run on a real iPhone yet. Simulators can't show what's inside a floating window (always black there; Pipify and others say the same), so the floating sign, real GPS and the voice still need a phone.
+1. Installed on a real iPhone Dec 31 2026 with iloader; nothing confirmed on it yet. Simulators can't show what's inside a floating window (always black there; Pipify and others say the same), so the floating sign, real GPS and the voice still need a phone.
 2. Real drives with a passenger holding the phone. Under 18, California bans drivers from using a phone even hands-free (Vehicle Code 23124).
 3. A frontage road about 30 m from the freeway looks the same to GPS.
 4. Before giving it to anyone: Apple's terms (r21, r22) need a "sole risk" notice and Apple's map on screen, and don't allow charging just for map access. Pick a new name too; other timers already use "Turn Timer". `routes/` holds Apple data for testing only.
