@@ -6,7 +6,11 @@ import TurnCore
 
 /// Things only the app itself may ask of the phone. The lock screen countdown shares this code and isn't allowed to.
 @MainActor public enum Phone {
-    public static var awake: (Bool) -> Void = { _ in }, island: () -> Bool = { false }, live: () -> Bool = { true }, open: (URL, @escaping (Bool) -> Void) -> Void = { _, _ in }
+    // One per line: declared together, the optimized build read `live` as false.
+    public static var awake: (Bool) -> Void = { _ in }
+    public static var island: () -> Bool = { false }                // has the strip around the camera
+    public static var live: () -> Bool = { true }                   // Live Activities are on in Settings
+    public static var open: (URL, @escaping (Bool) -> Void) -> Void = { _, _ in }
 }
 
 /// Notes for the robot tester (iphone/Tests). Does nothing on a real phone.

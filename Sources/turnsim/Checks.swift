@@ -1,5 +1,6 @@
 import Foundation
 import TurnCore
+import TurnUI
 
 enum Checks {
     static var failed = 0
@@ -24,6 +25,12 @@ enum Checks {
         guard routes.count == 2 else { print("Run `turnsim fetch` first."); exit(1) }
         let r = routes[0], me = Driver()
 
+        MainActor.assumeIsolated {
+            let none = SignSize.all; Phone.island = { true }; let all = SignSize.all
+            ok("Locked is offered only on phones with the strip", none == [.big, .small] && all == [.big, .small, .top])
+        }
+        let noon = Date(timeIntervalSince1970: 1_798_747_200), la = Point(34.05, -118.25)          // Dec 31 2026, noon in Los Angeles
+        ok("night colors follow the sun", !Sun.down(at: la, noon) && !Sun.down(at: la, noon.addingTimeInterval(4.6 * 3600)) && Sun.down(at: la, noon.addingTimeInterval(5.2 * 3600)) && Sun.down(at: la, noon.addingTimeInterval(-5.4 * 3600)))
         // 1. Learning: 12 practice drives, then 40 new ones.
         var learned = Learner()
         for seed in 1...12 { for q in routes {
