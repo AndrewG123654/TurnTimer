@@ -1,0 +1,14 @@
+# Builds the test tool on a cloud Mac, draws the signs and pages, and hands the tool back, so the Mac at home never has to compile.
+name: Checks
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift build -c release --product turnsim
+      - run: mkdir out && cp .build/release/turnsim out/ && out/turnsim signs out/signs.png
+      - uses: actions/upload-artifact@v7
+        with: { name: turnsim, path: out, retention-days: 3 }
