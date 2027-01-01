@@ -38,6 +38,14 @@ Who it's for and whether anyone pays: r29 in the research folder. Short version:
 - Trips end by themselves after arriving or parking. Learning is saved at every turn.
 - `Phone` (Driving.swift) holds calls the lock screen widget isn't allowed to make.
 
+## Long stops and waiting in line (Jan 1 2027, `turnsim stops 41 44`)
+Two separate reviews found the same fault: after a long stop the time stayed doubled until the next turn. Now standing still past 90 s doesn't count as a slow road, and the number holds while you stand (only a new Apple time moves it). On seeds and routes not used for the idea, the miss in the 3 minutes after a blocked road went from about 110 s to about 30 s. Worse in one case: a crawl Apple never hears about (about 100 to 160 s), but that errs early, which is the safe way.
+- The number only goes up for a change of at least 10 s and 12%. What you read jumps back up 2.6 times an hour instead of 11, with the same accuracy.
+- Waiting in line for the turn shows "<1 min", not "5 sec": nobody can know a red light.
+- Apple's other routes are kept during the trip. Drive onto one and the countdown changes to it at once.
+- With Google Maps or Waze leading, leaving our route says "Follow Google Maps", never "Rerouting".
+Made-up drives only. The outside review is in `~/reports/turn-timer-fable/REPORT.md`.
+
 ## How much accuracy is left (`turnsim limit`)
 A helper that knows the exact traffic, every light's average wait and the driver's habit, but not the future, still misses by 16-18 s at 2 min and 13-14 s at 1 min. We're at 21-22 and 16-17. Asking Apple for traffic sooner when the pace suddenly changes was tried and made no difference. Real drives are the next step, not more tuning.
 
@@ -66,6 +74,7 @@ Private project AndrewG123654/TurnTimer. `gh workflow run iphone.yml`, then `gh 
 - `.build/release/turnsim check -v` from this folder, and again from `rush-hour/` (about 5 s each)
 - `.build/release/turnsim commute 11 13`: the same trip day after day
 - `.build/release/turnsim hard 11 13`: the hard drives (seeds 1-2 were used for tuning, so grade on others)
+- `.build/release/turnsim stops 41 44`: dead stops partway, with and without Apple knowing
 - `.build/release/turnsim fetch` (new Apple routes), `still <folder> <route> 2@170 3@15n start` (pictures of moments: turn number @ seconds left, n = night), `film` (video frames)
 - `.build/release/TurnTimerApp --demo` (the app on the Mac)
 Code: `TurnCore` counts, `TurnUI` is the screens, map and GPS, `TurnTimerApp` starts it, `turnsim` tests it.
