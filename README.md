@@ -3,12 +3,14 @@ Shows the miles AND minutes left before your next turn, and learns how you drive
 Started Dec 29 2026. Research and reasons: `~/reports/phone-agent-research-2026-12-29/FINAL.md`.
 
 ## What works
-- `TurnTimerApp`: search a place, live Apple map with traffic, countdown, voice, new route when you leave the road, remembers how you drive. Compiles for this Mac. Only its pretend drive has been run; GPS, search, voice and rerouting are untested. Dec 31: fixed the map falling behind the car (the glide was longer than the time between positions).
+- `TurnTimerApp`: search a place, live Apple map with traffic, countdown, voice, new route when you leave the road, remembers how you drive. Runs on Andrew's iPhone. Nobody has driven with it yet.
 - Countdown engine (`TurnCore`): handles tunnels, blurry GPS, red lights, wrong turns, U-turns and routes that pass the same spot twice. Shows "No GPS" and "Rerouting". Doesn't learn from parking, long stops or guessed times.
 - Traffic: the turn you're heading to is re-timed every minute, the next few every 3 minutes. If traffic changes a lot mid-stretch, that stretch isn't used for learning.
 - Voice: "No turns for about 13 minutes", a 2-minute warning, a 1-minute warning before freeway exits, "In 800 feet, turn right...", then "Turn right" at the turn. `turnsim voice` lists every line. Mute is next to End.
 - Picking a route: up to 3 routes shown as signs, so the card counts to the same turns as the maps app. "Show the map in" opens the trip in Google Maps, Waze or Apple Maps. A copied link from any of them can be pasted in as the destination.
-- Floating card (picture in picture): written in `FloatWindow.swift`, never run, because it only works on a real iPhone.
+- Floating sign (picture in picture, `FloatWindow.swift`): works on a real iPhone over Google Maps and Apple Maps. iOS allows only the four corners or tucked off the side, and picks the width. Pinch resizes it.
+- Sign sizes (`SignSize.swift`): Big (the whole sign), Small (turn arrow and time), Locked (the strip at the top of the phone, `LockScreen.swift`; covers nothing in the map, only on phones that have the strip). Made because every corner hid something in Apple Maps.
+- Night colors after sunset (`Sun.swift`). Yellow edge when it's time to act. A "Maps" button goes back to the other maps app.
 - Demo video: `demo/turn-timer-demo.mp4` (road sign look). The first version is `demo/turn-timer-demo-v1.mp4`.
 - Ad: `ad/turn-timer-ad.mp4`, 22 s, our own 3D toy world. Change `ad/script.txt`, then `voice.py`, `sound.py`, `make.py film <folder> 0 700`, `join.sh <folder>`. Not posted anywhere.
 
@@ -40,13 +42,18 @@ Who it's for and whether anyone pays: r29 in the research folder. Short version:
 A helper that knows the exact traffic, every light's average wait and the driver's habit, but not the future, still misses by 16-18 s at 2 min and 13-14 s at 1 min. We're at 21-22 and 16-17. Asking Apple for traffic sooner when the pace suddenly changes was tried and made no difference. Real drives are the next step, not more tuning.
 
 ## Not done
-1. On a real iPhone (Dec 31 2026): the floating sign works over the Home Screen and Apple Maps, keeps counting, survives a lock, and GPS, search, routes, mute and End work. Build 26ba01f is installed and rechecked: parked without "No GPS", two-tap End, bigger floating sign over Google Maps, Dynamic Island countdown, and no stray letter at the turns watched. Opening Google Maps from the app is refused while the phone is used through iPhone Mirroring (iOS log: app is "neither visible nor entitled", because the real screen is locked), so that one step must be tested in hand. Andrew did that Dec 31 and it works. The next build (7d95ecb) adds sign sizes: Big, Small, and Locked (Dynamic Island); not yet tried on the phone. Also not confirmed: voice by ear, a real drive.
+1. On a real iPhone (Dec 31 2026): the floating sign works over the Home Screen and Apple Maps, keeps counting, survives a lock, and GPS, search, routes, mute and End work. Build 26ba01f is installed and rechecked: parked without "No GPS", two-tap End, bigger floating sign over Google Maps, Dynamic Island countdown, and no stray letter at the turns watched. Opening Google Maps from the app is refused while the phone is used through iPhone Mirroring (iOS log: app is "neither visible nor entitled", because the real screen is locked), so that one step must be tested in hand. Andrew did that Dec 31 and it works. Builds after it add Big, Small and Locked; those passed the robot trip but have not been on the phone. Only the phone can show Small's true size, pinching, and whether Locked keeps counting while moving. Also not confirmed: voice by ear, a real drive.
 2. Real drives with a passenger holding the phone. Under 18, California bans drivers from using a phone even hands-free (Vehicle Code 23124).
 3. A frontage road about 30 m from the freeway looks the same to GPS.
 4. Before giving it to anyone: Apple's terms (r21, r22) need a "sole risk" notice and Apple's map on screen, and don't allow charging just for map access. Pick a new name too; other timers already use "Turn Timer". `routes/` holds Apple data for testing only.
 
 ## Robot trip (`gh workflow run trip.yml`)
 A robot uses the app in a simulated iPhone and iPad: searches, picks Apple Maps, drives with pretend GPS, goes home, locks, comes back, misses a turn, ends. Passed Dec 31. It found two things, both fixed: the floating sign stayed on top of our own sign after coming back, and the old search hid the recent places.
+
+The robot's second trip starts after its GPS script has ended, so that car is parked: the miles stay put and the minutes climb. That is the test, not a GPS bug.
+
+## Cloud checks (`gh workflow run check.yml`)
+Builds `turnsim` on GitHub and returns it with pictures of the signs. Use it when the Mac is low on memory.
 
 ## Real drives
 Each drive is saved on the phone only (Files > On My iPhone > Turn Timer > Drives, newest 30). The start page says how far off the last one was, with a Share link. `turnsim replay <files>` runs them again and compares our timing with Apple's own. The files show where you drove, so never upload them.
