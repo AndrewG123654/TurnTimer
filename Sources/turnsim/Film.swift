@@ -89,7 +89,7 @@ import TurnUI
         let v = ImageRenderer(content: ZStack(alignment: .top) {
             Image(nsImage: shot.image).resizable().saturation(0.4)
             Text("Your usual maps app").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white).frame(width: phone.width - 28, height: 96).background(Color(white: 0.3), in: .rect(cornerRadius: 16)).padding(.top, 58)
-            FloatCard(t: s.t, brief: true, size: .init(width: 196, height: 72)).clipShape(.rect(cornerRadius: 12)).compositingGroup().shadow(color: .black.opacity(0.35), radius: 14, y: 5).position(x: phone.width - 16 - 98, y: phone.height - 190)
+            FloatCard(t: s.t, brief: true, size: SignSize.small.shape).clipShape(.rect(cornerRadius: 12)).compositingGroup().shadow(color: .black.opacity(0.35), radius: 14, y: 5).position(x: phone.width - 16 - 100, y: phone.height - 190)
         }.frame(width: phone.width, height: phone.height).environment(\.colorScheme, dark ? .dark : .light))
         v.scale = 2; try save(v.cgImage!, out)
     }

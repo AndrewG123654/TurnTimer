@@ -93,7 +93,7 @@ import TurnCore
     public func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) { last = ""; problem = nil }        // a fresh picture right away
     public func pictureInPictureController(_ c: AVPictureInPictureController, didTransitionToRenderSize size: CMVideoDimensions) {
         #if os(iOS)
-        let small = Double(size.width) / max(1, UITraitCollection.current.displayScale) < 185
+        let small = Double(size.width) / max(1, UITraitCollection.current.displayScale) < 170
         Testing.note("float size \(size.width)x\(size.height)"); if small != pinched { pinched = small; last = "" }
         #endif
     }

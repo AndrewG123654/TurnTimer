@@ -201,7 +201,7 @@ public struct FloatCard: View {
     }
     public var body: some View {
         Plate(hot: hot, trouble: TurnScreen<EmptyView>.troubled(t), radius: wide ? 20 : 0, inset: 4) {
-            if let instead { Text(instead).font(Look.din(size.height < 100 ? 27 : 36)).lineLimit(1).minimumScaleFactor(0.6).padding(10) }
+            if let instead { Text(instead).font(Look.din(size.height < 100 ? 26 : 36)).lineLimit(1).minimumScaleFactor(0.6).padding(10) }
             else if brief { short }
             else if over != nil, !wide { bare }
             else { named }
@@ -209,8 +209,8 @@ public struct FloatCard: View {
     }
     /// Arrow and time. Nothing else.
     private var short: some View {
-        let low = size.height < 100, arrow = low ? 42.0 : 78, tall = low ? 60.0 : 104
-        return HStack(spacing: 6) { Arrow(move.kind, height: arrow); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(low ? 32 : 40)).fixedSize() } else { number(tall, room: size.width - arrow - 34) } }.lineLimit(1).padding(.horizontal, 10)
+        let low = size.height < 100, arrow = low ? 36.0 : 78, tall = low ? 50.0 : 104
+        return HStack(spacing: 6) { Arrow(move.kind, height: arrow); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(low ? 30 : 40)).fixedSize() } else { number(tall, room: size.width - arrow - 34) } }.lineLimit(1).padding(.horizontal, 10)
     }
     private func number(_ tall: Double = 82, room: Double = 160) -> some View {
         // Sizes are worked out, not left to shrink, so the number and its unit stay in proportion.
