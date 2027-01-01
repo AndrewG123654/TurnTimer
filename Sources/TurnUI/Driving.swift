@@ -11,6 +11,14 @@ import TurnCore
 
 /// Notes for the robot tester (iphone/Tests). Does nothing on a real phone.
 enum Testing {
+    /// Puts the floating sign's video layer in front of the big sign, to see what it holds.
+    static var showFloat: Bool {
+        #if targetEnvironment(simulator)
+        CommandLine.arguments.contains("--show-float")
+        #else
+        false
+        #endif
+    }
     static func note(_ s: String) {
         #if targetEnvironment(simulator)
         print("TEST", s)

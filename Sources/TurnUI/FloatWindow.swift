@@ -39,6 +39,8 @@ import TurnCore
         Testing.note("float: supported \(AVPictureInPictureController.isPictureInPictureSupported()) floating \(floating) \(problem ?? "")")
         return floating
     }
+    /// Back in the app, the big sign is right there, so the small one would only cover it.
+    public func land() { if floating { pip?.stopPictureInPicture() } }
     public var floating: Bool { pip?.isPictureInPictureActive ?? false }
 
     /// Draws the sign when it has changed, and at least every few seconds so the window never goes blank.
@@ -47,8 +49,10 @@ import TurnCore
         let words = [t.instruction, Words.spoken(t, place: ""), "\(TurnScreen<EmptyView>.signals(t))\(t.guessed)"].joined(separator: "|")
         guard words != last || now - lastDrawn > 5, let frame = Self.picture(t) else { return }        // drawing is the costly part
         last = words; lastDrawn = now
-        if layer.sampleBufferRenderer.status == .failed { layer.sampleBufferRenderer.flush() }
-        if let b = Self.sample(frame) { layer.sampleBufferRenderer.enqueue(b) }
+        let r = layer.sampleBufferRenderer
+        if r.status == .failed || r.requiresFlushToResumeDecoding { r.flush() }      // the phone can drop the picture when the app leaves the screen
+        if let b = Self.sample(frame) { r.enqueue(b) }
+        Testing.note("float picture: status \(r.status.rawValue) \(r.error?.localizedDescription ?? "") frame \(layer.frame) floating \(floating)")
     }
 
     static func picture(_ t: TurnInfo) -> CVPixelBuffer? {

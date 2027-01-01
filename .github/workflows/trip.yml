@@ -18,10 +18,11 @@ jobs:
           B="-project iphone/TurnTimer.xcodeproj -scheme TurnTimer -configuration Debug -derivedDataPath out ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES TARGETED_DEVICE_FAMILY=1,2"
           xcodebuild $B -destination "id=$D" build-for-testing > /tmp/build.txt 2>&1 || { grep -E "error" /tmp/build.txt; exit 1; }
           xcrun simctl bootstatus $D -b > /dev/null
+          (for n in $(seq 1 60); do sleep 5; xcrun simctl io $D screenshot /tmp/tt-shots/sim-$(printf %02d $n).png > /dev/null 2>&1; done) &
           python3 iphone/Tests/drive.py $D > /tmp/tt-shots/gps.txt 2>&1 &
-          xcodebuild $B -destination "id=$D" test-without-building > /tmp/test.txt 2>&1; R=$?
-          grep -E "error|passed|failed" /tmp/test.txt | head -20
-          cp /tmp/turntimer-log.txt /tmp/tt-shots/ 2>/dev/null; cp ~/Library/Logs/DiagnosticReports/*TurnTimer* /tmp/tt-shots/ 2>/dev/null
+          xcodebuild $B -destination "id=$D" test-without-building > /tmp/test.txt 2>&1 && R=0 || R=$?
+          grep -E "error|passed|failed" /tmp/test.txt | head -20 || true
+          cp /tmp/turntimer-log.txt /tmp/tt-shots/ 2>/dev/null || true; cp ~/Library/Logs/DiagnosticReports/*TurnTimer* /tmp/tt-shots/ 2>/dev/null || true
           cat /tmp/tt-shots/gps.txt /tmp/turntimer-log.txt; exit $R
       - uses: actions/upload-artifact@v7
         if: always()

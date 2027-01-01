@@ -11,6 +11,8 @@ public struct RootScreen: View {
     @State private var searched = ""   // `searched`: the words the results are for
     @State private var recent = Recent.all
     @State private var last: LastDrive?
+    @Environment(\.scenePhase) private var phase
+    @State private var left = false
     let demo: Bool
     public init(demo: Bool = false) { self.demo = demo }
 
@@ -24,6 +26,7 @@ public struct RootScreen: View {
                 Button("Stay here", role: .cancel) {}
                 Button("Open \(drive.partner.rawValue)") { Phone.open(u) }
             } message: { _ in Text("Stay here for the countdown, or open \(drive.partner.rawValue) and check the lock screen for it.") }
+            .onChange(of: phase) { if phase == .background { left = true } else if phase == .active, left { left = false; drive.float.land() } }
             .onChange(of: words) { forget() }
             .task(id: words) {                                    // search as you type, after a short pause
                 guard words.count > 2, words != searched, !drive.busy, drive.engine == nil else { return }
@@ -36,8 +39,10 @@ public struct RootScreen: View {
     private func driving(_ e: TurnEngine, _ i: TurnInfo) -> some View {
         TurnScreen(t: i, place: e.route.name, arrival: Date(timeIntervalSinceReferenceDate: i.arriveAt), end: { drive.stop() }) {
             LiveMap(route: e.route, t: i, here: drive.here ?? e.route.line[0], progress: e.progress, course: drive.course)
-        }.background(alignment: .top) { FloatSource(window: drive.float).frame(width: FloatCard.size.width, height: FloatCard.size.height).padding(.top, 40) }
+        }.background(alignment: .top) { if !Testing.showFloat { floatSource } }.overlay(alignment: .top) { if Testing.showFloat { floatSource } }
     }
+
+    private var floatSource: some View { FloatSource(window: drive.float).frame(width: FloatCard.size.width, height: FloatCard.size.height).padding(.top, 40) }
 
     private var me: Point? { drive.here ?? drive.gps.location.map { Point($0.coordinate.latitude, $0.coordinate.longitude) } }
     /// Search results, or the last few places you went when the box is empty.
