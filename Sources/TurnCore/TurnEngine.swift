@@ -93,14 +93,11 @@ public final class TurnEngine {
     }
 
     /// Corrects Apple's time with how this drive compares, on the road just driven, with what Apple said it would take.
-    private func correction(_ secs: Double, kind: RoadKind, now: Double) -> Double {
+    private func correction(_ secs: Double, kind: RoadKind) -> Double {
         let k = Self.tune
         var shift = today.log * today.seconds / (today.seconds + k[4])
-        // Waiting at a light says nothing new until it's over, so the number holds still there. After 90 s it's a jam.
-        let waiting = stoppedAt.flatMap { now - $0 < 90 ? $0 : nil }
-        let end = waiting.map { s in trail.last { $0.time <= s } } ?? trail.last
         func seen(_ window: Double, _ trust: Double) -> Double {
-            guard let end, let a = trail.first(where: { $0.time >= end.time - window }) else { return 0 }
+            guard let end = trail.last, let a = trail.first(where: { $0.time >= end.time - window }) else { return 0 }
             return log(min(2.5, max(0.4, (end.time - a.time + trust) / (end.planned - a.planned + trust))))
         }
         shift += seen(k[0], kind == .street ? k[1] : k[1] / 2) / (1 + secs / k[2])
@@ -108,11 +105,9 @@ public final class TurnEngine {
     }
     /// The correction in use. It moves gradually, so the number doesn't bounce between 4 and 5 minutes.
     private var eased = 0.0
-    /// How much of a stop past 90 s is left out of "this road is slow". Below 0 is the old way: the time grows while standing.
-    nonisolated(unsafe) public static var longStop = -1.0
-    private var slept = 0.0
+    private var slept = 0.0                                      // standing still past 90 s, which says nothing about the road after it
     /// The number only goes up when the change is worth telling: this share of it, and at least 10 s.
-    nonisolated(unsafe) public static var hold = 0.0
+    private static let hold = 0.12
     private var low: (stretch: Int, seconds: Double)?
     private func corrected(_ secs: Double) -> Double { adaptive && secs > 1 ? secs * exp(eased) * Self.tune[3] : secs }   // too much time is the dangerous mistake, so lean a little early
     public init(route: Route, learner: Learner = Learner(), adaptive: Bool = true) { self.route = route; self.learner = learner; self.adaptive = adaptive; mapBlocks(); wholeTrip() }
@@ -232,10 +227,11 @@ public final class TurnEngine {
         if gap > 0 { noteBlock(now, from: min(was, route.ends[now]), to: progress, took: real, trusted: now == before && real <= 5 && fix.time - (stoppedAt ?? fix.time) < 150 && route.stretches[now].guessed != true) }
         moved += max(0, planned(now, from: min(was, route.ends[now])) - planned(now, from: progress)) * learner.ratio(route.stretches[now].kind) * habit(min(was, progress - 2), progress)
         let standing = stopped && fix.time - (stoppedAt ?? fix.time) > 90
-        if standing, Self.longStop > 0 { slept += real * Self.longStop }
+        if standing { slept += real }
         trail.append((fix.time - slept, moved)); if trail.count > 400 { trail.removeFirst(150) }
-        if !stopped || (standing && Self.longStop < 0) {
-            let kind = route.stretches[now].kind, want = correction(yours(now, from: progress), kind: kind, now: fix.time)
+        // Standing still says nothing new until it's over, so the number holds. Only a new Apple time can move it.
+        if !stopped {
+            let kind = route.stretches[now].kind, want = correction(yours(now, from: progress), kind: kind)
             eased += (want - eased) * (min(1, max(1, gap) / Self.tune[5]))
         }
         var out = info(now: fix.time); arriveAt = out.arriveAt; low = (now, out.seconds)
@@ -282,7 +278,7 @@ public final class TurnEngine {
                         stale: (matched ?? last?.time).map { now - $0 > (stoppedAt == nil ? 5 : 45) } ?? true, offRoute: offRoute, arrived: arrived,
                         upcoming: ups.map { (instruction: $0.0, seconds: $0.1, meters: $0.2) }, total: total, arriveAt: arriveAt.map { abs(now + total - $0) < 50 ? $0 : now + total } ?? now + total, turnAt: route.ends[i], posts: posts, say: nil,
                         guessed: guess, nextGuessed: i + 1 < route.stretches.count && route.stretches[i + 1].guessed == true && expected(i + 1) > 40)
-        if Self.hold > 0, adaptive, let l = low, l.stretch == i, secs > l.seconds, secs < l.seconds + max(10, l.seconds * Self.hold) { out.seconds = l.seconds }
+        if adaptive, let l = low, l.stretch == i, secs > l.seconds, secs < l.seconds + max(10, l.seconds * Self.hold) { out.seconds = l.seconds }
         if let a = acting, a.stretch == i { out.act = true; out.here = a.here }
         out.held = held && out.seconds < 57.5 && !out.here && !out.guessed && !arrived
         return out

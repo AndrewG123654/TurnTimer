@@ -151,7 +151,6 @@ enum Hard {
     static func options() {
         let v = ProcessInfo.processInfo.environment
         if let t = v["TUNE"] { TurnEngine.tune = t.split(separator: ",").compactMap { Double($0) } }
-        if let t = v["LONGSTOP"].flatMap(Double.init) { TurnEngine.longStop = t }; if let t = v["HOLD"].flatMap(Double.init) { TurnEngine.hold = t }
     }
 
     /// The car stops dead for over 90 s in the middle of a long stretch. What does the sign promise while it waits, and for 3 minutes after?

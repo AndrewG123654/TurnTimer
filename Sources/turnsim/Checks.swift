@@ -167,6 +167,11 @@ enum Checks {
                 for k in 1...30 { let g = f(Double(k) * -12, 500, 270); i = e.update(g); if i.offRoute, after < 0, let at = M.joined(g) { after = k; e.replace(route: M, at: at) } }
                 crossing = M.joined(f(-900, 500, 0)) != nil
                 ok("takes the other way: changes to it at once", after > 0 && after <= 8 && i.stretch == 1 && !i.offRoute && abs(e.progress - 860) < 40 && !crossing, "(after \(after) s, \(Int(e.progress)) of 860 m)") }
+            do { let e = TurnEngine(route: S); var i = e.info(now: 0), t = 0, y = 0.0
+                while y < 5000 { t += 1; y += 25; i = e.update(go(0, y, t, 25)) }; let before = i.seconds
+                for _ in 0..<600 { t += 1; i = e.update(go(0, y, t, 0)) }; let during = i.seconds
+                for _ in 0..<60 { t += 1; y += 25; i = e.update(go(0, y, t, 25)) }
+                let left = (10_000 - y) / 25; ok("a 10 minute stop doesn't make the rest of the road look slow", abs(during - before) < 10 && i.seconds < left * 1.25, String(format: "(%.0f s before, %.0f during; after it %.0f with %.0f left)", before, during, i.seconds, left)) }
             ok("stuck in line 100 m back isn't \"Now\", the corner is", early && !waiting && yellow && i.here, "(\(early) \(waiting) \(yellow) \(i.here))") }
         for (stop, most) in [(10.0, 10), (15.0, 2), (20.0, 0)] { var flips = 0
             for seed in 1...200 { var dice = Dice(seed), y = 0.0, t = 0, flip = false; let e = TurnEngine(route: L)
