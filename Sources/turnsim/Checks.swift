@@ -247,16 +247,16 @@ enum Checks {
         let early2 = calls.filter { c in c.m > 110 && !c.s.hasPrefix("In ") && !c.s.hasPrefix("No turns") && !c.s.hasPrefix("Next turn") && !c.s.hasPrefix("Your exit") && !c.s.hasPrefix("You\u{2019}ll arrive") && Move(c.s).kind != .arrive }, short = calls.filter { ["Turn left", "Turn right", "Keep left", "Keep right", "Take the exit"].contains($0.s) && $0.m < 130 }
         ok("directions say how far, and again at the turn", early2.isEmpty && short.count >= 3, "(\(calls.count) said, \(short.count) at the turn) \(early2.map(\.s))")
         // After each turn, how long until the next: once per stretch, soon after the turn, the same time as the sign, and never on top of another warning.
-        var twice = 0, missed: [Int] = [], wrong: [String] = [], crowded = 0, told = 0, offSaid = 0
+        var twice = 0, missed: [Int] = [], misread: [String] = [], crowded = 0, timesSaid = 0, offSaid = 0
         for q in routes { for on in [true, false] {
             let e = TurnEngine(route: q); e.tellsNext = on; var got: Set<Int> = [], other: Set<Int> = [], fits: [Int: Double] = [:], start: [Int: Double] = [:], lastAt = -99.0
             for f in Drive(q, me, seed: 3).fixes { let i = e.update(f); if i.arrived { break }
                 if start[i.stretch] == nil { start[i.stretch] = f.time; fits[i.stretch] = i.seconds }
                 guard let s = i.say else { continue }
-                if i.between { if !on { offSaid += 1 }; told += 1; if !got.insert(i.stretch).inserted { twice += 1 }; if !s.contains(Words.long(i.seconds)) || i.seconds < 60 || f.time - start[i.stretch]! > 100 { wrong.append("\(s) at \(Int(i.seconds)) s") } } else { other.insert(i.stretch) }
+                if i.between { if !on { offSaid += 1 }; timesSaid += 1; if !got.insert(i.stretch).inserted { twice += 1 }; if !s.contains(Words.long(i.seconds)) || i.seconds < 60 || f.time - start[i.stretch]! > 100 { misread.append("\(s) at \(Int(i.seconds)) s") } } else { other.insert(i.stretch) }
                 if f.time - lastAt < 5, i.between { crowded += 1 }; lastAt = f.time }
             if on { missed += fits.filter { $0.value > 130 && !got.contains($0.key) && !other.contains($0.key) }.keys } } }
-        ok("after each turn, says how long until the next, once", told > 0 && twice == 0 && missed.isEmpty && wrong.isEmpty && crowded == 0, "(\(told) said, twice \(twice), missed \(missed), crowded \(crowded)) \(wrong.prefix(4))")
+        ok("after each turn, says how long until the next, once", timesSaid > 0 && twice == 0 && missed.isEmpty && misread.isEmpty && crowded == 0, "(\(timesSaid) said, twice \(twice), missed \(missed), crowded \(crowded)) \(misread.prefix(4))")
         ok("that line can be switched off", offSaid == 0)
         let spans: [(Double, String)] = [(65, "a minute"), (95, "a minute and a half"), (125, "2 minutes"), (170, "2 and a half minutes"), (360, "6 minutes"), (3600, "1 hour"), (3905, "1 hour and 5 minutes")]
         ok("times are said the way people say them", spans.allSatisfy { Words.long($0.0) == $0.1 }, spans.filter { Words.long($0.0) != $0.1 }.map { Words.long($0.0) }.joined(separator: "; "))
