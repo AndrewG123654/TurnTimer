@@ -53,7 +53,9 @@ enum Testing {
     private var spares: [Route] = []                               // the other ways, in case you take one of them instead
     @Published public var partner = Partner(rawValue: UserDefaults.standard.string(forKey: "partner") ?? "") ?? .none { didSet { UserDefaults.standard.set(partner.rawValue, forKey: "partner") } }
     @Published public var muted = UserDefaults.standard.bool(forKey: "muted") { didSet { UserDefaults.standard.set(muted, forKey: "muted"); if muted { voice.stopSpeaking(at: .immediate) } } }
-    /// Another maps app is giving the directions, so our voice stays out of it.
+    /// "Next turn in 6 minutes" after each turn. On until switched off, and kept between trips.
+    @Published public var tellsNext = UserDefaults.standard.object(forKey: "tellsNext") == nil || UserDefaults.standard.bool(forKey: "tellsNext") { didSet { UserDefaults.standard.set(tellsNext, forKey: "tellsNext"); engine?.tellsNext = tellsNext; if !tellsNext, quietly { voice.stopSpeaking(at: .immediate) } } }
+    /// Another maps app is giving the directions, so our voice says only how long until the next turn.
     public var quietly: Bool { partner != .none && pretend == nil }
     public let float = FloatWindow()
     /// How the countdown shows over other apps. Kept between trips.
@@ -174,7 +176,7 @@ enum Testing {
         if waiting { waiting = false; search(from: f.point) }
         guard let e = engine else { return }
         let wasDone = e.info(now: f.time).arrived, was = e.info(now: f.time), i = e.update(f); spread(i, f.time); if !wasDone { log?.add(f) }
-        if let s = i.say, !quietly { say(s) }
+        if let s = i.say, !quietly || (i.between && info?.note == nil && !onCall) { say(s) }
         if i.arrived, !wasDone { if !quietly { say("You have arrived") }; save(); rest() }      // GPS stays on until the trip is put away, or the phone may freeze the app with "Here" still showing
         if !i.offRoute { failed = false }
         if i.stretch != was.stretch { save() }                     // so closing the app mid-drive loses nothing
@@ -254,6 +256,7 @@ enum Testing {
         if engine == nil { float.started = false }; float.on = true
         if let e = engine { e.replace(route: r, at: at) } else { let l = Self.saved(); engine = TurnEngine(route: r, learner: l); log = pretend == nil ? TripLog(at: now, learner: l) : nil }
         log?.add(route: r, at: now, from: at)
+        engine!.tellsNext = tellsNext
         #if os(iOS)
         Phone.awake(true)
         #endif
@@ -320,10 +323,12 @@ enum Testing {
         return better.max { $0.quality.rawValue < $1.quality.rawValue } ?? plain
     }()
     private func say(_ s: String) {
-        Testing.note("say\(muted ? " (muted)" : ""): \(Words.aloud(s))")
-        guard !muted else { return }
+        let silent = muted && !quietly                            // the speaker button belongs to our own directions
+        Testing.note("say\(silent ? " (muted)" : ""): \(Words.aloud(s))")
+        guard !silent else { return }
+        hushed = now                                              // taking the sound can pause the floating sign; that isn't a tap on its button
         #if os(iOS)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: quietly ? [.duckOthers] : [.duckOthers, .interruptSpokenAudioAndMixWithOthers])      // never cut off the other app's directions
         #endif
         let u = AVSpeechUtterance(string: Words.aloud(s)); u.voice = Self.speaker
         if voice.isSpeaking { voice.stopSpeaking(at: .word) }     // late directions are worse than none

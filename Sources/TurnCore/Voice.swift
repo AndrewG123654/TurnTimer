@@ -13,6 +13,13 @@ extension Words {
         default: return "In a mile, "
         }
     }
+    /// The same time the sign shows, as words: "a minute and a half", "6 minutes", "1 hour and 5 minutes".
+    public static func long(_ s: Double) -> String {
+        func n(_ k: Int, _ w: String) -> String { "\(k) \(w)\(k == 1 ? "" : "s")" }
+        if s < 180 { let h = max(2, Int(s / 30)), m = h / 2; return h % 2 == 0 ? (m == 1 ? "a minute" : n(m, "minute")) : m == 1 ? "a minute and a half" : "\(m) and a half minutes" }
+        let m = Int((s / 60).rounded())
+        return m < 60 ? n(m, "minute") : n(m / 60, "hour") + (m % 60 == 0 ? "" : " and " + n(m % 60, "minute"))
+    }
     /// "Turn right onto S La Brea Ave" -> "Turn right onto South La Brea Avenue". "I-105 E" -> "Interstate 1 oh 5 East".
     public static func aloud(_ s: String) -> String {
         var t = s

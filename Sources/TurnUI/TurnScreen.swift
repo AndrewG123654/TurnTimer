@@ -32,8 +32,8 @@ struct Plate<C: View>: View {
 
 /// The driving screen: what's next and how long, on a sign; then the road. `map` is Apple's live map in the app and pictures of it in the video.
 public struct TurnScreen<M: View>: View {
-    let t: TurnInfo, place: String, arrival: Date, end: () -> Void, muted: Binding<Bool>?, sign: Binding<SignSize>?, maps: (() -> Void)?, map: M   // `muted` is nil when another maps app does the talking
-    public init(t: TurnInfo, place: String, arrival: Date, muted: Binding<Bool>? = nil, sign: Binding<SignSize>? = nil, maps: (() -> Void)? = nil, end: @escaping () -> Void = {}, @ViewBuilder map: () -> M) { self.sign = sign; self.maps = maps; self.t = t; self.place = place; self.arrival = arrival; self.end = end; self.muted = muted; self.map = map() }
+    let t: TurnInfo, place: String, arrival: Date, end: () -> Void, muted: Binding<Bool>?, sign: Binding<SignSize>?, next: Binding<Bool>?, maps: (() -> Void)?, map: M   // `muted` is nil when another maps app does the talking
+    public init(t: TurnInfo, place: String, arrival: Date, muted: Binding<Bool>? = nil, sign: Binding<SignSize>? = nil, next: Binding<Bool>? = nil, maps: (() -> Void)? = nil, end: @escaping () -> Void = {}, @ViewBuilder map: () -> M) { self.sign = sign; self.next = next; self.maps = maps; self.t = t; self.place = place; self.arrival = arrival; self.end = end; self.muted = muted; self.map = map() }
 
     public static var topHeight: Double { 286 }
     public static var bottomHeight: Double { 76 }
@@ -93,8 +93,8 @@ public struct TurnScreen<M: View>: View {
                 }
                 if let maps { Button(action: maps) { labeled("map.fill", "Maps") }.buttonStyle(.plain).accessibilityLabel("Back to your maps app") }
                 if let sign {
-                    Menu { Picker("Countdown over other apps", selection: sign) { ForEach(SignSize.all, id: \.self) { Text($0.title).tag($0) } } } label: { labeled("pip", "Sign") }.menuOrder(.fixed)
-                        .buttonStyle(.plain).accessibilityLabel("Sign size")
+                    Menu { Picker("Countdown over other apps", selection: sign) { ForEach(SignSize.all, id: \.self) { Text($0.title).tag($0) } }; if let next { Toggle("Say time to next turn", isOn: next) } } label: { labeled("pip", "Sign") }.menuOrder(.fixed)
+                        .buttonStyle(.plain).accessibilityLabel("Sign size and voice")
                 }
                 // One bump in a mount shouldn't end the trip, so it takes two taps.
                 Button { if sure { end() } else { sure = true } } label: { Text(sure ? "Sure?" : "End").font(Look.din(28)).frame(width: 74, height: 64).contentShape(.rect) }.buttonStyle(.plain)

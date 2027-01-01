@@ -45,7 +45,7 @@ import TurnUI
         }.frame(width: mapSize.width, height: mapSize.height)
         // 5:42 PM by day's end or 9:12 PM at night, so the arrival time matches the light.
         let start = Calendar.current.date(bySettingHour: dark ? 21 : 13, minute: 12, second: 0, of: Date())!
-        let v = ImageRenderer(content: TurnScreen(t: s.t, place: r.name.components(separatedBy: " to ").last ?? r.name, arrival: start.addingTimeInterval(s.t.arriveAt), muted: partner ? nil : .constant(false), sign: .constant(.small), maps: partner ? {} : nil) { map }
+        let v = ImageRenderer(content: TurnScreen(t: s.t, place: r.name.components(separatedBy: " to ").last ?? r.name, arrival: start.addingTimeInterval(s.t.arriveAt), muted: partner ? nil : .constant(false), sign: .constant(.small), next: .constant(true), maps: partner ? {} : nil) { map }
             .padding(.top, safeTop).padding(.bottom, safeBottom).frame(width: phone.width, height: phone.height)
             .overlay(alignment: .top) { HStack { Text(start.addingTimeInterval(s.clock).formatted(date: .omitted, time: .shortened).replacingOccurrences(of: " PM", with: "").replacingOccurrences(of: "\u{202F}PM", with: "")); Spacer(); Image(systemName: "battery.75percent") }.font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, phone.height < 700 ? 14 : 34).padding(.top, phone.height < 700 ? 1 : 18) }
             .background(Color.black).environment(\.colorScheme, dark ? .dark : .light))
@@ -101,7 +101,7 @@ import TurnUI
         let far = [Route](repeating: Route(name: "Rose Bowl Stadium", line: [Point(34.072, -118.3577), Point(34.1613, -118.1676)], stretches: [.init(instruction: "Arrive", meters: 23_700, seconds: 2520, kind: .freeway)]), count: 3)
         let ways = zip(far, [("CA-110 N", 2520.0), ("Ventura Fwy", 2760), ("Sunset Blvd", 3300)]).map { r, w in var r = r; r.way = w.0; r.stretches[0].seconds = w.1; return r }
         for (name, app, settled) in [("routes", Partner.none, false), ("routes-google", .google, false), ("routes-again", .google, true)] {
-            try window(RouteScreen(place: "Rose Bowl Stadium", routes: ways, partner: .constant(app), sign: .constant(.small), settled: settled, back: {}, go: { _ in }).padding(.top, safeTop).padding(.bottom, safeBottom).frame(width: phone.width, height: phone.height).background(Color.black), dark: false, out.appending(path: "\(name)\(phone.height < 700 ? "-small" : "").jpg"))
+            try window(RouteScreen(place: "Rose Bowl Stadium", routes: ways, partner: .constant(app), sign: .constant(.small), next: .constant(true), settled: settled, back: {}, go: { _ in }).padding(.top, safeTop).padding(.bottom, safeBottom).frame(width: phone.width, height: phone.height).background(Color.black), dark: false, out.appending(path: "\(name)\(phone.height < 700 ? "-small" : "").jpg"))
         }
         let places = [StartScreen.Place(name: "Rose Bowl Stadium", address: "1001 Rose Bowl Dr, Pasadena", meters: 24_300), .init(name: "Rose Bowl Aquatics Center", address: "360 N Arroyo Blvd, Pasadena", meters: 24_900), .init(name: "Rosewood Cafe", address: "5000 Melrose Ave, Los Angeles", meters: 5_200)]
         for (name, dark, words, list, size) in [("start", false, "", [], DynamicTypeSize.large), ("recent", false, "", places, .large), ("found", true, "rose bowl", places, .large), ("largest", false, "rose bowl", places, .accessibility5)] {

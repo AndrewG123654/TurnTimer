@@ -20,7 +20,7 @@ public struct RootScreen: View {
     public var body: some View {
         Group {
             if let e = drive.engine, let i = drive.info { driving(e, i) }
-            else if !drive.choices.isEmpty { RouteScreen(place: drive.choices[0].name, routes: drive.choices, partner: $drive.partner, sign: $drive.sign, settled: drive.settled, back: { drive.stop() }) { drive.choose($0) } }
+            else if !drive.choices.isEmpty { RouteScreen(place: drive.choices[0].name, routes: drive.choices, partner: $drive.partner, sign: $drive.sign, next: $drive.tellsNext, settled: drive.settled, back: { drive.stop() }) { drive.choose($0) } }
             else { start }
         }
             .alert(drive.wontOpen ? "Open \(drive.partner.rawValue)?" : "The sign can\u{2019}t float right now", isPresented: Binding(get: { drive.cantFloat != nil }, set: { if !$0 { drive.cantFloat = nil } }), presenting: drive.cantFloat) { u in
@@ -45,7 +45,7 @@ public struct RootScreen: View {
     /// Dark when the phone is, or when the sun is down where you are.
     private var night: Bool { (phase == .background ? drive.float.dark : scheme == .dark) || me.map { Sun.down(at: $0, Date()) } == true }
     private func driving(_ e: TurnEngine, _ i: TurnInfo) -> some View {
-        TurnScreen(t: i, place: e.route.name, arrival: Date(timeIntervalSinceReferenceDate: i.arriveAt), muted: drive.quietly ? nil : $drive.muted, sign: $drive.sign, maps: drive.quietly ? { drive.reopen() } : nil, end: { drive.stop() }) {
+        TurnScreen(t: i, place: e.route.name, arrival: Date(timeIntervalSinceReferenceDate: i.arriveAt), muted: drive.quietly ? nil : $drive.muted, sign: $drive.sign, next: $drive.tellsNext, maps: drive.quietly ? { drive.reopen() } : nil, end: { drive.stop() }) {
             LiveMap(route: e.route, t: i, here: drive.here ?? e.route.line[0], progress: e.progress, course: drive.course)
         }.environment(\.colorScheme, night ? .dark : .light).background(alignment: .top) { if !Testing.showFloat { floatSource } }.overlay(alignment: .top) { if Testing.showFloat { floatSource } }
     }

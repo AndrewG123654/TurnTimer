@@ -6,8 +6,9 @@ public struct RouteScreen: View {
     let place: String, routes: [Route], back: () -> Void, go: (Int) -> Void
     @Binding var partner: Partner
     @Binding var sign: SignSize
+    @Binding var next: Bool
     @State private var open: Bool
-    public init(place: String, routes: [Route], partner: Binding<Partner>, sign: Binding<SignSize>, settled: Bool = false, back: @escaping () -> Void, go: @escaping (Int) -> Void) { self.place = place; self.routes = routes; _partner = partner; _sign = sign; _open = State(initialValue: !settled); self.back = back; self.go = go }
+    public init(place: String, routes: [Route], partner: Binding<Partner>, sign: Binding<SignSize>, next: Binding<Bool>, settled: Bool = false, back: @escaping () -> Void, go: @escaping (Int) -> Void) { self.place = place; self.routes = routes; _partner = partner; _sign = sign; _next = next; _open = State(initialValue: !settled); self.back = back; self.go = go }
     public var body: some View {
         ScrollView { VStack(alignment: .leading, spacing: 0) {
             Button(action: back) { Text("Back").font(Look.din(24)).frame(minWidth: 80, minHeight: 52, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain)
@@ -17,6 +18,7 @@ public struct RouteScreen: View {
                     HStack(spacing: 10) { Text(partner == .none ? partner.rawValue : "\(partner.rawValue), \(sign == .top ? "locked" : sign.title.lowercased()) sign").font(Look.din(22)).lineLimit(1).minimumScaleFactor(0.7); Spacer(minLength: 8); Text("Change").font(Look.din(22)).underline() }.frame(minHeight: 52).contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityHint("Pick the maps app and the sign size")
             }
+            Toggle(isOn: $next) { VStack(alignment: .leading, spacing: 1) { Text("Say time to next turn").font(Look.din(22)); Text("After each turn: \u{201C}Next turn in 6 minutes\u{201D}").font(Look.din(17)).foregroundStyle(Look.quiet) }.lineLimit(1).minimumScaleFactor(0.7) }.toggleStyle(.switch).tint(Look.green).frame(minHeight: 56).padding(.top, open ? 14 : 0)
             Text("Tap a route to start").font(Look.din(24)).padding(.top, open ? 22 : 10).padding(.bottom, 10)
             ForEach(Array(routes.enumerated()), id: \.offset) { n, r in
                 Button { go(n) } label: {

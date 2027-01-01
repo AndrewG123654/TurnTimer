@@ -228,7 +228,7 @@ enum Checks {
             for q in i.posts { moved = max(moved, abs(q.along - (spot[q.minute] ?? q.along))); spot[q.minute] = q.along
                 drift = max(drift, abs(i.seconds - Double(q.minute) * 60 - (q.along - e8.progress) / max(i.meters, 1) * i.seconds)) } }
         ok("minute marks stand still and tell the truth", !spot.isEmpty && moved < 1 && drift < 1, String(format: "(%d marks, moved %.2f m, off %.2f s)", spot.count, moved, drift))
-        let e9 = TurnEngine(route: r); for f in Drive(r, me, seed: 3).fixes { if let s = e9.update(f).say, s.hasPrefix("No turns") { calm += 1 } }
+        let e9 = TurnEngine(route: r); e9.tellsNext = false; for f in Drive(r, me, seed: 3).fixes { if let s = e9.update(f).say, s.hasPrefix("No turns") { calm += 1 } }
         var lines: [(String, Double, Double)] = [], chances: Set<Int> = []; let e11 = TurnEngine(route: r); for f in Drive(r, me, seed: 3).fixes { let i = e11.update(f); if i.seconds > 30, i.seconds <= 62, f.speed > 20, r.stretches[i.stretch].seconds >= 100, [.exitRight, .keepLeft, .keepRight, .slightLeft, .slightRight].contains(Move(i.instruction).kind) { chances.insert(i.stretch) }; if let s = i.say { lines.append((s, i.seconds, f.speed)) } }
         let early = lines.filter { $0.0.hasPrefix("In about a minute") }
         ok("freeway exits get a one-minute warning", !early.isEmpty && early.count >= chances.count && early.allSatisfy { $0.1 > 30 && $0.1 <= 62 && $0.2 > 20 }, "(\(early.count) of \(chances.count) taken at freeway speed)")
@@ -244,8 +244,22 @@ enum Checks {
         ok("a saved drive replays the same countdown", !again.isEmpty && again.count == truth60.count && zip(again, truth60).allSatisfy { abs($0 - $1) < 0.5 }, "(\(again.count) turns, \(truth60.count) live, usual miss \(Int(log.usualMiss() ?? -1)) s)")
         // The voice: how far, then once more at the turn, and never a street too early.
         var calls: [(s: String, m: Double, stretch: Int)] = []; let e13 = TurnEngine(route: r); for f in trip { let i = e13.update(f); if let s = i.say { calls.append((s, i.meters, i.stretch)) } }
-        let early2 = calls.filter { c in c.m > 110 && !c.s.hasPrefix("In ") && !c.s.hasPrefix("No turns") && Move(c.s).kind != .arrive }, short = calls.filter { ["Turn left", "Turn right", "Keep left", "Keep right", "Take the exit"].contains($0.s) && $0.m < 130 }
+        let early2 = calls.filter { c in c.m > 110 && !c.s.hasPrefix("In ") && !c.s.hasPrefix("No turns") && !c.s.hasPrefix("Next turn") && !c.s.hasPrefix("Your exit") && !c.s.hasPrefix("You\u{2019}ll arrive") && Move(c.s).kind != .arrive }, short = calls.filter { ["Turn left", "Turn right", "Keep left", "Keep right", "Take the exit"].contains($0.s) && $0.m < 130 }
         ok("directions say how far, and again at the turn", early2.isEmpty && short.count >= 3, "(\(calls.count) said, \(short.count) at the turn) \(early2.map(\.s))")
+        // After each turn, how long until the next: once per stretch, soon after the turn, the same time as the sign, and never on top of another warning.
+        var twice = 0, missed: [Int] = [], wrong: [String] = [], crowded = 0, told = 0, offSaid = 0
+        for q in routes { for on in [true, false] {
+            let e = TurnEngine(route: q); e.tellsNext = on; var got: Set<Int> = [], other: Set<Int> = [], fits: [Int: Double] = [:], start: [Int: Double] = [:], lastAt = -99.0
+            for f in Drive(q, me, seed: 3).fixes { let i = e.update(f); if i.arrived { break }
+                if start[i.stretch] == nil { start[i.stretch] = f.time; fits[i.stretch] = i.seconds }
+                guard let s = i.say else { continue }
+                if i.between { if !on { offSaid += 1 }; told += 1; if !got.insert(i.stretch).inserted { twice += 1 }; if !s.contains(Words.long(i.seconds)) || i.seconds < 60 || f.time - start[i.stretch]! > 100 { wrong.append("\(s) at \(Int(i.seconds)) s") } } else { other.insert(i.stretch) }
+                if f.time - lastAt < 5, i.between { crowded += 1 }; lastAt = f.time }
+            if on { missed += fits.filter { $0.value > 130 && !got.contains($0.key) && !other.contains($0.key) }.keys } } }
+        ok("after each turn, says how long until the next, once", told > 0 && twice == 0 && missed.isEmpty && wrong.isEmpty && crowded == 0, "(\(told) said, twice \(twice), missed \(missed), crowded \(crowded)) \(wrong.prefix(4))")
+        ok("that line can be switched off", offSaid == 0)
+        let spans: [(Double, String)] = [(65, "a minute"), (95, "a minute and a half"), (125, "2 minutes"), (170, "2 and a half minutes"), (360, "6 minutes"), (3600, "1 hour"), (3905, "1 hour and 5 minutes")]
+        ok("times are said the way people say them", spans.allSatisfy { Words.long($0.0) == $0.1 }, spans.filter { Words.long($0.0) != $0.1 }.map { Words.long($0.0) }.joined(separator: "; "))
         let spoke: [(String, String)] = [("Turn right onto S La Brea Ave", "Turn right onto South La Brea Avenue"), ("Turn left onto W 3rd St", "Turn left onto West 3rd Street"), ("Keep left on CA-110 N toward I-5 North", "Keep left on Highway 1 10 North toward Interstate 5 North"),
             ("Keep left to merge onto I-105 East toward Norwalk", "Keep left to merge onto Interstate 1 oh 5 East toward Norwalk"), ("Take exit 24B onto Hill Street toward Dodger Stadium", "Take exit 24 B onto Hill Street toward Dodger Stadium"), ("Turn right onto The Grove Dr, then turn left onto W 3rd St", "Turn right onto The Grove Drive, then turn left onto West 3rd Street"),
             ("Turn left onto St Andrews Pl", "Turn left onto Saint Andrews Place"), ("Turn left onto Dr Martin Luther King Jr Blvd", "Turn left onto Doctor Martin Luther King Junior Boulevard"), ("Merge onto US-101 N", "Merge onto U S 1 oh 1 North"), ("Turn right onto St James St", "Turn right onto Saint James Street"), ("Take a left", "Take a left")]

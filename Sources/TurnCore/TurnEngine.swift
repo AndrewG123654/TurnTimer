@@ -19,6 +19,7 @@ public struct TurnInfo: Sendable {
     public var turnAt: Double            // where the turn is, in meters along the route
     public var posts: [(minute: Int, along: Double)]   // where on the road there are 1, 2, 3... minutes left before the turn
     public var say: String?              // speak this now
+    public var between = false           // `say` is the line after a turn, about how long until the next one. Worth saying even when another maps app gives the directions
     public var guessed = false           // Apple hasn't timed this road yet: show the miles, never this time
     public var nextGuessed = false
     public var act = false               // time to act: the sign is yellow. One rule for the sign and the voice, and it stays on until the turn is done
@@ -41,6 +42,8 @@ public final class TurnEngine {
     public private(set) var learner: Learner
     public private(set) var progress = 0.0
     private var last: Fix?, matched: Double?, strays = 0, misses = 0, offRoute = false, arrived = false
+    public var tellsNext = true                                  // after each turn, say how long until the next one
+    private var since: (stretch: Int, time: Double)?             // when this stretch got properly under way
     private var enteredAt: Double?, clean = false, spoken: Set<String> = [], warnedAt: Double?
     private var reach = 500.0                                    // how far ahead we could be since the last good match
     private var back: (point: Point, spots: [Double])?           // where we may have rejoined the route
@@ -115,7 +118,7 @@ public final class TurnEngine {
     /// Use after a reroute. Keeps what was learned.
     public func replace(route: Route, at: Double = 0) {
         self.route = route; progress = at; held = false; misses = 0; offRoute = false; arrived = false
-        enteredAt = nil; clean = false; spoken = []; last = nil; matched = nil; strays = 0; reach = 500; back = nil; lostFor = 0; stoppedAt = nil; settle = 0; live = nil; arriveAt = nil; trail = []; moved = 0; acting = nil; low = nil; mapBlocks(); wholeTrip()
+        enteredAt = nil; clean = false; spoken = []; last = nil; matched = nil; strays = 0; reach = 500; back = nil; lostFor = 0; stoppedAt = nil; settle = 0; live = nil; arriveAt = nil; trail = []; moved = 0; acting = nil; low = nil; since = nil; mapBlocks(); wholeTrip()
     }
 
     /// Apple's whole-trip time counts the waiting at every turn. Its separate stretch times don't: added up, they came out 10% short on real routes.
@@ -242,7 +245,9 @@ public final class TurnEngine {
         if acting != nil, out.meters < 35 || (fix.speed > 2 && out.meters / fix.speed <= 4) { acting = (now, true) }
         else if acting?.here == true, stopped, out.meters > 60 { acting = (now, false) }   // stuck in the line before the light: yellow, but not "Now"
         out.act = acting != nil; out.here = acting?.here ?? false
+        if since?.stretch != now, progress >= route.start(of: now) + 40 { since = (now, fix.time) }
         out.say = prompt(now, out, speed: fix.speed)
+        if out.say == nil, let s = next(now, out) { out.say = s; out.between = true }
         return out
     }
 
@@ -302,18 +307,32 @@ public final class TurnEngine {
         }
         if t.guessed { return nil }                                 // no promises about time until Apple has timed this road
         if t.seconds <= 115, expected(i) >= 150, spoken.insert("\(i)far").inserted {
+            spoken.insert("\(i)next")
             return "In about 2 minutes, " + t.instruction.lowercasedFirst
         }
         // 22 seconds is too late to cross lanes at freeway speed.
         if t.seconds <= 62, t.seconds > 30, speed > 20, expected(i) >= 90, [.exitLeft, .exitRight, .keepLeft, .keepRight, .slightLeft, .slightRight].contains(Move(t.instruction).kind), spoken.insert("\(i)lane").inserted {
+            spoken.insert("\(i)next")
             return "In about a minute, " + t.instruction.lowercasedFirst
         }
         // A long quiet stretch: say so once, a little after the last turn, so you can relax.
-        if t.seconds >= 270, t.fraction < 0.98, t.fraction > 0.7, spoken.insert("\(i)calm").inserted { 
-            var close = 1; while i + close < route.stretches.count, expected(i + close) < 45 { close += 1 }
-            return "No turns for about \(Int((t.seconds / 60).rounded())) minutes" + (close > 2 ? ", then \(close) close together" : "")
-        }
+        if !tellsNext, t.seconds >= 270, t.fraction < 0.98, t.fraction > 0.7, spoken.insert("\(i)calm").inserted { return "No turns for about \(Int((t.seconds / 60).rounded())) minutes" + bunch(i) }
         return nil
+    }
+    /// ", then 3 close together", when the turns after this one come fast.
+    private func bunch(_ i: Int) -> String {
+        var close = 1; while i + close < route.stretches.count, expected(i + close) < 45 { close += 1 }
+        return close > 2 ? ", then \(close) close together" : ""
+    }
+    /// A few seconds after a turn: "Next turn in 6 minutes". Under 3 minutes it names the turn, and the 2-minute warning stays quiet.
+    private func next(_ i: Int, _ t: TurnInfo) -> String? {
+        guard tellsNext, !arrived, !offRoute, !t.guessed, !t.act, t.seconds >= 60, let s = since, s.stretch == i, let n = last?.time, n - s.time >= 6, n - s.time < 90, spoken.insert("\(i)next").inserted else { return nil }
+        let m = Move(t.instruction), long = Words.long(t.seconds)
+        if t.seconds < 180 { spoken.insert("\(i)far") }
+        if t.seconds < 90 { spoken.insert("\(i)lane") }
+        if m.kind == .arrive { return "You\u{2019}ll arrive in \(long)" }
+        if t.seconds < 180 { return "In \(long), " + t.instruction.lowercasedFirst }
+        return ([.exitLeft, .exitRight].contains(m.kind) ? "Your exit is in " : "Next turn in ") + long + bunch(i)
     }
 }
 
