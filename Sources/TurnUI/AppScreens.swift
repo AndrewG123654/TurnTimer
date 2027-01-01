@@ -51,7 +51,7 @@ public struct RootScreen: View {
     }
     private var start: some View {
         StartScreen(words: $words, places: shown.map { p in .init(name: p.name, address: p.address, meters: me?.meters(to: p.point)) }, recent: words.isEmpty, busy: drive.busy, looking: looking, problem: drive.problem, last: last, find: find, cancel: { drive.stop() }, demo: { drive.showDemo() }) { n in
-            let p = shown[n]; forget(); recent = Recent.keep(p); drive.go(to: p.name, p.point)
+            let p = shown[n]; forget(); words = ""; recent = Recent.keep(p); drive.go(to: p.name, p.point)
         }
     }
 
