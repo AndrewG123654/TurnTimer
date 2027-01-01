@@ -33,8 +33,10 @@ import TurnCore
         func wait(_ seconds: Double, _ done: () -> Bool) async { let end = Date().addingTimeInterval(seconds); while !done(), Date() < end { try? await Task.sleep(for: .milliseconds(100)) } }
         guard on, pip != nil else { return false }
         await wait(3) { pip?.isPictureInPicturePossible ?? true }
+        pip?.invalidatePlaybackState()                           // or it can open showing a paused video
         pip?.startPictureInPicture()
         await wait(2) { floating }
+        Testing.note("float: supported \(AVPictureInPictureController.isPictureInPictureSupported()) floating \(floating) \(problem ?? "")")
         return floating
     }
     public var floating: Bool { pip?.isPictureInPictureActive ?? false }

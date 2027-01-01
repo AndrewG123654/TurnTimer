@@ -1,0 +1,28 @@
+# A robot uses the app in a simulated iPhone and iPad: a whole trip with pretend GPS. iPhone simulators can't float windows; iPads can.
+name: Robot trip
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  trip:
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { device: ["iPhone [0-9]+ Pro \\(", "iPad Pro 1"] } }
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen && cd iphone && xcodegen generate
+      - name: Trip
+        run: |
+          mkdir -p /tmp/tt-shots
+          D=$(xcrun simctl list devices available | grep -E "${{ matrix.device }}" | tail -1 | grep -oE "[0-9A-F-]{36}"); xcrun simctl list devices | grep $D
+          xcrun simctl boot $D; xcrun simctl location $D set 34.0720,-118.3577
+          B="-project iphone/TurnTimer.xcodeproj -scheme TurnTimer -configuration Debug -derivedDataPath out ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES TARGETED_DEVICE_FAMILY=1,2"
+          xcodebuild $B -destination "id=$D" build-for-testing > /tmp/build.txt 2>&1 || { grep -E "error" /tmp/build.txt; exit 1; }
+          xcrun simctl bootstatus $D -b > /dev/null
+          python3 iphone/Tests/drive.py $D > /tmp/tt-shots/gps.txt 2>&1 &
+          xcodebuild $B -destination "id=$D" test-without-building > /tmp/test.txt 2>&1; R=$?
+          grep -E "error|passed|failed" /tmp/test.txt | head -20
+          cp /tmp/turntimer-log.txt /tmp/tt-shots/ 2>/dev/null; cp ~/Library/Logs/DiagnosticReports/*TurnTimer* /tmp/tt-shots/ 2>/dev/null
+          cat /tmp/tt-shots/gps.txt /tmp/turntimer-log.txt; exit $R
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "trip-${{ strategy.job-index }}", path: /tmp/tt-shots, retention-days: 7 }

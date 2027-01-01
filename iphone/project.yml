@@ -38,3 +38,14 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+  # The robot tester. Only used in simulators.
+  TurnTimerTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [{ path: Tests, excludes: ["*.py"] }]
+    dependencies: [{ target: TurnTimer }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: com.turntimer.personal.TurnTimer.Tests, GENERATE_INFOPLIST_FILE: YES } }
+schemes:
+  TurnTimer:
+    build: { targets: { TurnTimer: all, TurnTimerTests: [test] } }
+    test: { targets: [TurnTimerTests] }

@@ -9,6 +9,23 @@ import TurnCore
     public static var awake: (Bool) -> Void = { _ in }, open: (URL) -> Void = { _ in }
 }
 
+/// Notes for the robot tester (iphone/Tests). Does nothing on a real phone.
+enum Testing {
+    static func note(_ s: String) {
+        #if targetEnvironment(simulator)
+        print("TEST", s)
+        let u = URL(fileURLWithPath: "/tmp/turntimer-log.txt"), old = (try? String(contentsOf: u, encoding: .utf8)) ?? ""
+        try? (old + "\(Date()) \(s)\n").write(to: u, atomically: true, encoding: .utf8)
+        #endif
+    }
+    static func route(_ r: Route, again: Bool) {
+        #if targetEnvironment(simulator)
+        note("route \(again ? "again" : "first") \(r.way) \(Int(r.length)) m, stretches \(r.stretches.map(\.instruction))")
+        if !again, let d = try? JSONSerialization.data(withJSONObject: ["line": r.line.map { [$0.lat, $0.lon] }, "ends": r.ends]) { try? d.write(to: URL(fileURLWithPath: "/tmp/turntimer-route.json"), options: .atomic) }
+        #endif
+    }
+}
+
 /// One drive: gets the route, follows GPS, talks, finds a new way when you leave the route, remembers how you drive.
 @MainActor public final class Driving: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate, @preconcurrency AVSpeechSynthesizerDelegate {
     @Published public private(set) var info: TurnInfo?
@@ -164,6 +181,7 @@ import TurnCore
     }
 
     private func begin(_ r: Route, again: Bool = false) {
+        Testing.route(r, again: again)
         float.on = true
         if let e = engine { e.replace(route: r) } else { engine = TurnEngine(route: r, learner: Self.saved()) }
         #if os(iOS)
