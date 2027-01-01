@@ -6,8 +6,9 @@ final class Trip: XCTestCase {
     private func shot(_ name: String) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/tt-shots/\(name).png")) }
     private func rest(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
 
+    /// Runs last (the Z): drive.py plays the first route it sees, and that has to be the real trip.
     /// What the floating sign holds, in the app and then floating, in each size. Then the size menu.
-    func testFloat() {
+    func testZFloat() {
         let app = XCUIApplication()
         for size in ["small", "big"] {
             app.launchArguments = ["--demo", "--show-float", "-sign", size]; app.launch()
