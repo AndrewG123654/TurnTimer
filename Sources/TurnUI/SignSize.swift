@@ -5,7 +5,7 @@ import SwiftUI
 public enum SignSize: String, CaseIterable, Sendable {
     case big, small, top
     public var title: String { switch self { case .big: "Big"; case .small: "Small"; case .top: "Locked" } }
-    public var note: String { switch self { case .big: "Turn, time and miles. Drag it to any corner, or off the side to hide it."; case .small: "Just the turn and time. Drag it to any corner, or off the side to hide it."; case .top: "Stays at the top. Never covers the map." } }
+    public var note: String { switch self { case .big: "Turn, time and miles. Pinch it smaller, drag it to a corner, or push it off the side to hide it."; case .small: "Just the turn and time. Drag it to a corner, or push it off the side to hide it."; case .top: "Stays at the top. Never covers the map." } }
     /// The phone gives every floating window the same width, and its height follows the picture. So small means flat.
     public var shape: CGSize { self == .big ? FloatCard.size : CGSize(width: 200, height: 58) }
     /// Phones without a camera cutout at the top have no place for that strip.

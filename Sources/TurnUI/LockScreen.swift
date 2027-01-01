@@ -51,6 +51,7 @@ public struct TripWidget: Widget {
             } compactLeading: { PillLead(t: t) }
             compactTrailing: { PillTime(t: t) }
             minimal: { Text(PillTime.tiny(t)).font(Look.din(16)).foregroundStyle(TurnScreen<EmptyView>.signals(t) ? Look.yellow : .white).minimumScaleFactor(0.6) }
+            .keylineTint(TurnScreen<EmptyView>.signals(t) ? Look.yellow : nil)
         }
     }
 }
