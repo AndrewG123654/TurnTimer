@@ -12,6 +12,8 @@ import TurnCore
     public var over: String?, dark = false                        // the maps app underneath, and night colors
     public var sign = SignSize.small { didSet { if sign != oldValue { last = ""; settle() } } }
     public var change: () -> Void = {}                              // the button on the floating sign was tapped
+    public var away = false                                         // another app is on screen
+    public var started = false                                      // it has floated since this was last cleared
     private var pinched = false                                     // the window was pinched too small for the miles to be read
     /// Turned on only during a drive.
     public var on = false { didSet { if on != oldValue { on ? start() : stop() } } }
@@ -38,7 +40,7 @@ import TurnCore
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: .mixWithOthers); try? AVAudioSession.sharedInstance().setActive(true)
         #endif
     }
-    private func stop() { pip?.stopPictureInPicture(); pip = nil; last = ""; lastDrawn = -1; layer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil) }
+    private func stop() { pip?.stopPictureInPicture(); pip = nil; pinched = false; last = ""; lastDrawn = -1; layer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil) }
     /// Waits until the phone is ready to float the sign. It floats by itself the moment you leave the app. Starting it here
     /// first, then opening a maps app, worked in simulators but left people stuck on this screen on a real iPhone.
     public func ready() async -> Bool {
@@ -58,7 +60,7 @@ import TurnCore
         guard on, sign != .top else { return }
         let words = [t.instruction, Words.spoken(t, place: ""), "\(TurnScreen<EmptyView>.signals(t))\(t.guessed)\(dark)\(sign)\(pinched)\(over ?? "")"].joined(separator: "|")
         let r = layer.sampleBufferRenderer, dropped = r.status == .failed || r.requiresFlushToResumeDecoding      // the phone can drop the picture when the app leaves the screen or locks
-        guard dropped || words != last || now - lastDrawn > 5, let frame = Self.picture(t, over: over, dark: dark, size: sign.shape, brief: sign != .big || pinched) else { return }        // drawing is the costly part
+        guard dropped || words != last || now - lastDrawn > 5, let frame = Self.picture(t, over: over, dark: dark, size: FloatCard.quiet(t) ? SignSize.small.shape : sign.shape, brief: sign != .big || pinched) else { return }        // drawing is the costly part
         last = words; lastDrawn = now
         if dropped { r.flush() }
         if let b = Self.sample(frame) { r.enqueue(b) }
@@ -87,10 +89,10 @@ import TurnCore
     }
 
     // What the phone asks a "video" about itself: endless, always playing.
-    public func pictureInPictureController(_ c: AVPictureInPictureController, setPlaying playing: Bool) { if !playing { change() }; c.invalidatePlaybackState() }        // our sign never pauses, so its pause button switches the size
+    public func pictureInPictureController(_ c: AVPictureInPictureController, setPlaying playing: Bool) { if !playing { Task { try? await Task.sleep(for: .milliseconds(400)); if floating, away { change() } } }; c.invalidatePlaybackState() }        // our sign never pauses, so its pause button switches the size
     public func pictureInPictureControllerTimeRangeForPlayback(_ c: AVPictureInPictureController) -> CMTimeRange { CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity) }
     public func pictureInPictureControllerIsPlaybackPaused(_ c: AVPictureInPictureController) -> Bool { false }
-    public func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) { last = ""; problem = nil }        // a fresh picture right away
+    public func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) { last = ""; problem = nil; started = true }        // a fresh picture right away
     public func pictureInPictureController(_ c: AVPictureInPictureController, didTransitionToRenderSize size: CMVideoDimensions) {
         #if os(iOS)
         let small = Double(size.width) / max(1, UITraitCollection.current.displayScale) < 170

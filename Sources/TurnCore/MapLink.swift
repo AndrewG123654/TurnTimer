@@ -3,6 +3,8 @@ import Foundation
 /// The maps app that shows the way while our sign floats over it.
 public enum Partner: String, CaseIterable, Sendable {
     case none = "Turn Timer", google = "Google Maps", waze = "Waze", apple = "Apple Maps"
+    /// Just brings the app forward, without starting its directions over.
+    public var app: URL? { switch self { case .none: nil; case .google: URL(string: "comgooglemaps://"); case .waze: URL(string: "waze://"); case .apple: URL(string: "maps://") } }
     /// The company's own documented link: opens the app if it's there, the website if not.
     public func link(to p: Point) -> URL? {
         let at = String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"), p.lat, p.lon)

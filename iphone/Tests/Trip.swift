@@ -31,9 +31,9 @@ final class Trip: XCTestCase {
         XCTAssert(box.waitForExistence(timeout: 20)); box.tap(); rest(1); box.typeText("Los Angeles Memorial Coliseum")
         let place = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Coliseum'")).firstMatch
         let found = place.waitForExistence(timeout: 30); shot("01-found"); XCTAssert(found); place.tap()
-        let maps = app.buttons["Apple Maps"], ready = maps.waitForExistence(timeout: 40)
-        shot("02-routes"); XCTAssert(ready); maps.tap(); let top = app.buttons["Locked"]; if top.exists { top.tap() }; rest(1); shot("02-routes-picked")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'min' AND label CONTAINS 'mi'")).firstMatch.tap()
+        let change = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Change'")).firstMatch, maps = app.buttons["Apple Maps"]
+        let ready = app.staticTexts["Tap a route to start"].waitForExistence(timeout: 40); shot("02-routes"); if change.exists { change.tap(); rest(1) }; XCTAssert(ready); maps.tap(); let top = app.buttons["Locked"]; if top.exists { top.tap() }; rest(1); shot("02-routes-picked")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS ' mi' AND label CONTAINS 'min'")).firstMatch.tap()
         rest(6); let stay = app.alerts.buttons["Stay here"]; shot("03-maps-open"); if stay.exists { stay.tap() }; rest(10); shot("04-maps-later")
         XCUIDevice.shared.press(.home); rest(4); shot("05-home")
         let lock = NSSelectorFromString("pressLockButton")

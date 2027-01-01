@@ -20,15 +20,19 @@ public struct RootScreen: View {
     public var body: some View {
         Group {
             if let e = drive.engine, let i = drive.info { driving(e, i) }
-            else if !drive.choices.isEmpty { RouteScreen(place: drive.choices[0].name, routes: drive.choices, partner: $drive.partner, sign: $drive.sign, back: { drive.stop() }) { drive.choose($0) } }
+            else if !drive.choices.isEmpty { RouteScreen(place: drive.choices[0].name, routes: drive.choices, partner: $drive.partner, sign: $drive.sign, settled: drive.settled, back: { drive.stop() }) { drive.choose($0) } }
             else { start }
         }
             .alert(drive.wontOpen ? "Open \(drive.partner.rawValue)?" : "The sign can\u{2019}t float right now", isPresented: Binding(get: { drive.cantFloat != nil }, set: { if !$0 { drive.cantFloat = nil } }), presenting: drive.cantFloat) { u in
                 Button("Stay here", role: .cancel) {}
                 Button("Open \(drive.partner.rawValue)") { Phone.open(u) { _ in } }
-            } message: { _ in Text(drive.wontOpen ? "The countdown will stay on top." : "Stay here for the countdown, or open \(drive.partner.rawValue) and check the lock screen for it.") }
-            .onChange(of: phase) { if phase == .background { left = true } else if phase == .active, left { left = false; drive.float.land() } }
-            .onChange(of: scheme, initial: true) { if phase != .background { drive.float.dark = scheme == .dark } }
+            } message: { _ in Text(drive.wontOpen ? "The countdown will stay on top." : "Stay here for the countdown, or open \(drive.partner.rawValue)\(Phone.island() ? ". The countdown will be at the top of the screen." : " without it.")") }
+            .alert("The sign didn\u{2019}t float", isPresented: $drive.noFloat) {
+                if Phone.island(), Phone.live() { Button("Use Locked instead") { drive.sign = .top } }
+                Button("OK", role: .cancel) {}
+            } message: { Text("In Settings, open General, then Picture in Picture, and turn on Start PiP Automatically.") }
+            .onChange(of: phase) { if phase == .background { left = true; drive.float.away = true } else if phase == .active, left { left = false; drive.back() } }
+            .onChange(of: night, initial: true) { drive.float.dark = night }
             .onChange(of: words) { forget() }
             .task(id: words) {                                    // search as you type, after a short pause
                 guard words.count > 2, words != searched, !drive.busy, drive.engine == nil else { return }
@@ -38,10 +42,12 @@ public struct RootScreen: View {
             .onAppear { if demo { drive.showDemo() } else { drive.askLocation() } }
     }
 
+    /// Dark when the phone is, or when the sun is down where you are.
+    private var night: Bool { (phase == .background ? drive.float.dark : scheme == .dark) || me.map { Sun.down(at: $0, Date()) } == true }
     private func driving(_ e: TurnEngine, _ i: TurnInfo) -> some View {
-        TurnScreen(t: i, place: e.route.name, arrival: Date(timeIntervalSinceReferenceDate: i.arriveAt), muted: drive.quietly ? nil : $drive.muted, sign: $drive.sign, end: { drive.stop() }) {
+        TurnScreen(t: i, place: e.route.name, arrival: Date(timeIntervalSinceReferenceDate: i.arriveAt), muted: drive.quietly ? nil : $drive.muted, sign: $drive.sign, maps: drive.quietly ? { drive.reopen() } : nil, end: { drive.stop() }) {
             LiveMap(route: e.route, t: i, here: drive.here ?? e.route.line[0], progress: e.progress, course: drive.course)
-        }.background(alignment: .top) { if !Testing.showFloat { floatSource } }.overlay(alignment: .top) { if Testing.showFloat { floatSource } }
+        }.environment(\.colorScheme, night ? .dark : .light).background(alignment: .top) { if !Testing.showFloat { floatSource } }.overlay(alignment: .top) { if Testing.showFloat { floatSource } }
     }
 
     private var floatSource: some View { FloatSource(window: drive.float).frame(width: FloatCard.size.width, height: FloatCard.size.height).padding(.top, 40) }

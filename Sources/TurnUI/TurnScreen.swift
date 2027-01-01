@@ -19,21 +19,21 @@ public enum Look {
 
 /// A road sign: a colored plate with a thin border set in from the edge.
 struct Plate<C: View>: View {
-    var hot = false, trouble = false, radius = 20.0, inset = 6.0
+    var hot = false, trouble = false, radius = 20.0, inset = 6.0, border = 3.0
     @Environment(\.colorScheme) private var light
     @ViewBuilder let content: C
     var body: some View {
         let ink = hot ? Color.black : .white
         content.frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(ink)
-            .overlay { RoundedRectangle(cornerRadius: radius - inset).strokeBorder(ink, lineWidth: 3) }
+            .overlay { RoundedRectangle(cornerRadius: radius - inset).strokeBorder(ink, lineWidth: border) }
             .padding(inset).background(hot ? (light == .dark ? Look.amber : Look.yellow) : trouble ? .black : Look.green, in: .rect(cornerRadius: radius))
     }
 }
 
 /// The driving screen: what's next and how long, on a sign; then the road. `map` is Apple's live map in the app and pictures of it in the video.
 public struct TurnScreen<M: View>: View {
-    let t: TurnInfo, place: String, arrival: Date, end: () -> Void, muted: Binding<Bool>?, sign: Binding<SignSize>?, map: M   // `muted` is nil when another maps app does the talking
-    public init(t: TurnInfo, place: String, arrival: Date, muted: Binding<Bool>? = nil, sign: Binding<SignSize>? = nil, end: @escaping () -> Void = {}, @ViewBuilder map: () -> M) { self.sign = sign; self.t = t; self.place = place; self.arrival = arrival; self.end = end; self.muted = muted; self.map = map() }
+    let t: TurnInfo, place: String, arrival: Date, end: () -> Void, muted: Binding<Bool>?, sign: Binding<SignSize>?, maps: (() -> Void)?, map: M   // `muted` is nil when another maps app does the talking
+    public init(t: TurnInfo, place: String, arrival: Date, muted: Binding<Bool>? = nil, sign: Binding<SignSize>? = nil, maps: (() -> Void)? = nil, end: @escaping () -> Void = {}, @ViewBuilder map: () -> M) { self.sign = sign; self.maps = maps; self.t = t; self.place = place; self.arrival = arrival; self.end = end; self.muted = muted; self.map = map() }
 
     public static var topHeight: Double { 286 }
     public static var bottomHeight: Double { 76 }
@@ -83,25 +83,27 @@ public struct TurnScreen<M: View>: View {
             if t.arrived { Spacer(); button("Done"); Spacer() }
             else {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(t.offRoute || t.note != nil ? "Arrival time" : "Arrive \(t.stale ? "about " : "")\(arrival.formatted(date: .omitted, time: .shortened))").font(Look.din(27))
+                    Text(t.offRoute || t.note != nil ? "Arrival time" : "Arrive \(t.stale ? "~" : "")\(arrival.formatted(date: .omitted, time: .shortened))").font(Look.din(27))
                     Text(t.offRoute || t.note != nil ? "--" : t.total < 10 ? "now" : "in \(Words.time(t.total))").font(Look.din(21)).foregroundStyle(Look.quiet)
-                }.lineLimit(1).minimumScaleFactor(0.8).accessibilityElement(children: .combine)
+                }.lineLimit(1).minimumScaleFactor(0.7).accessibilityElement(children: .combine)
                 Spacer(minLength: 8)
                 if let muted {
-                    Button { muted.wrappedValue.toggle() } label: { Image(systemName: muted.wrappedValue ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 25)).frame(width: 64, height: 64).contentShape(.rect) }
+                    Button { muted.wrappedValue.toggle() } label: { Image(systemName: muted.wrappedValue ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 25)).frame(width: 56, height: 64).contentShape(.rect) }
                         .buttonStyle(.plain).accessibilityLabel(muted.wrappedValue ? "Turn voice on" : "Turn voice off")
                 }
+                if let maps { Button(action: maps) { labeled("map.fill", "Maps") }.buttonStyle(.plain).accessibilityLabel("Back to your maps app") }
                 if let sign {
-                    Menu { Picker("Countdown over other apps", selection: sign) { ForEach(SignSize.all, id: \.self) { Text($0.says).tag($0) } } } label: { Image(systemName: "pip").font(.system(size: 25)).frame(width: 64, height: 64).contentShape(.rect) }
+                    Menu { Picker("Countdown over other apps", selection: sign) { ForEach(SignSize.all, id: \.self) { Text($0.title).tag($0) } } } label: { labeled("pip", "Sign") }.menuOrder(.fixed)
                         .buttonStyle(.plain).accessibilityLabel("Sign size")
                 }
                 // One bump in a mount shouldn't end the trip, so it takes two taps.
-                Button { if sure { end() } else { sure = true } } label: { Text(sure ? "Sure?" : "End").font(Look.din(28)).frame(width: 80, height: 64).contentShape(.rect) }.buttonStyle(.plain)
-                    .padding(.leading, 12).accessibilityLabel(sure ? "End trip, tap again to end it" : "End trip")
+                Button { if sure { end() } else { sure = true } } label: { Text(sure ? "Sure?" : "End").font(Look.din(28)).frame(width: 74, height: 64).contentShape(.rect) }.buttonStyle(.plain)
+                    .padding(.leading, 2).accessibilityLabel(sure ? "End trip, tap again to end it" : "End trip")
                     .task(id: sure) { if sure { try? await Task.sleep(for: .seconds(3)); if !Task.isCancelled { sure = false } } }
             }
         }
     }
+    private func labeled(_ icon: String, _ word: String) -> some View { VStack(spacing: 3) { Image(systemName: icon).font(.system(size: 23)).frame(height: 26); Text(word).font(Look.din(14)) }.frame(width: 56, height: 64).contentShape(.rect) }
     private func button(_ word: String) -> some View { Button(action: end) { Text(word).font(Look.din(28)).frame(width: 84, height: 64).contentShape(.rect) }.buttonStyle(.plain) }
 }
 
@@ -193,6 +195,9 @@ public struct FloatCard: View {
     private var hot: Bool { TurnScreen<EmptyView>.signals(t) && t.note == nil }
     private var move: Move { Move(t.instruction) }
     private var big: (number: String, unit: String?) { if t.guessed { let m = Words.distance(t.meters).split(separator: " ").map(String.init); return (m[0], m[1]) }; return Words.clock(t) }
+    private var low: Bool { size.height < 100 }
+    /// Nothing to count, so nothing worth covering the map for.
+    public static func quiet(_ t: TurnInfo) -> Bool { t.arrived || t.note != nil }
     private var far: String { t.guessed ? "Timing\u{2026}" : Words.distance(t.meters) }
     private var instead: String? {
         if t.arrived { return "You\u{2019}ve arrived" }
@@ -200,8 +205,8 @@ public struct FloatCard: View {
         return t.note.map { Words.says($0).big } ?? (t.offRoute ? "Rerouting" : nil)
     }
     public var body: some View {
-        Plate(hot: hot, trouble: TurnScreen<EmptyView>.troubled(t), radius: wide ? 20 : 0, inset: 4) {
-            if let instead { Text(instead).font(Look.din(size.height < 100 ? 26 : 36)).lineLimit(1).minimumScaleFactor(0.6).padding(10) }
+        Plate(hot: hot, trouble: TurnScreen<EmptyView>.troubled(t), radius: wide ? 20 : 0, inset: low ? 3 : 4, border: low ? 2 : 3) {
+            if let instead { Text(instead).font(Look.din(low ? 26 : 36)).lineLimit(1).minimumScaleFactor(0.6).padding(10) }
             else if brief { short }
             else if over != nil, !wide { bare }
             else { named }
@@ -209,12 +214,12 @@ public struct FloatCard: View {
     }
     /// Arrow and time. Nothing else.
     private var short: some View {
-        let low = size.height < 100, arrow = low ? 36.0 : 78, tall = low ? 50.0 : 104
-        return HStack(spacing: 6) { Arrow(move.kind, height: arrow); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(low ? 30 : 40)).fixedSize() } else { number(tall, room: size.width - arrow - 34) } }.lineLimit(1).padding(.horizontal, 10).frame(height: size.height - 8)     // or tall letters push the sign out of its window
+        let arrow = low ? 42.0 : 78, tall = low ? 54.0 : 104
+        return HStack(spacing: 6) { Arrow(move.kind, height: arrow); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(low ? 30 : 40)).fixedSize() } else { number(tall, unit: low ? 27 : tall * 0.39, room: size.width - arrow - 30) } }.lineLimit(1).padding(.horizontal, 10).frame(height: size.height - (low ? 6 : 8))     // or tall letters push the sign out of its window
     }
-    private func number(_ tall: Double = 82, room: Double = 160) -> some View {
+    private func number(_ tall: Double = 82, unit: Double = 32, room: Double = 160) -> some View {
         // Sizes are worked out, not left to shrink, so the number and its unit stay in proportion.
-        let unit = tall * 0.39, k = min(1, room / (Count.width(big.number, tall) + (big.unit.map { Look.width($0, unit) + 5 } ?? 0)))
+        let k = min(1, room / (Count.width(big.number, tall) + (big.unit.map { Look.width($0, unit) + 5 } ?? 0)))
         return HStack(alignment: .firstTextBaseline, spacing: 5) { Count(words: big.number, size: tall * k); if let u = big.unit { Text(u).font(Look.din(unit * k)) } }
     }
     private var bare: some View {
@@ -222,17 +227,18 @@ public struct FloatCard: View {
             HStack(spacing: 8) { Arrow(move.kind, height: 54); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(44)) } else { number() } }.frame(height: 80)
             HStack(spacing: 8) {
                 if hot, let n = t.then { Text("then").font(Look.din(30)); Arrow(Move(n).kind, height: 34) } else if let s = move.shield { ShieldSign(s: s, height: 36) }
-                Spacer(minLength: 0); Text(far).font(Look.din(38))
+                Spacer(minLength: 0); Text(t.stale ? "last \(far)" : far).font(Look.din(t.stale ? 30 : 38)).foregroundStyle(t.stale ? AnyShapeStyle(Look.quiet) : AnyShapeStyle(.foreground))
             }.frame(height: 44)
         }.lineLimit(1).padding(.horizontal, 10)
     }
+    private var tight: Bool { size.height < 130 }                  // the opened strip has less height than the lock screen
     private var named: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 9) { Arrow(move.kind, height: 38); if let s = move.shield { ShieldSign(s: s, height: 32) }; Text(move.title).font(Look.din(26)).lineLimit(1).minimumScaleFactor(0.65); Spacer(minLength: 0); if wide, hot, let n = t.then { Text("then").font(Look.din(22)); Arrow(Move(n).kind, height: 28) } }.padding(.horizontal, 12).frame(height: 52)
+            HStack(spacing: 9) { Arrow(move.kind, height: 38); if let s = move.shield { ShieldSign(s: s, height: 32) }; Text(move.title).font(Look.din(26)).lineLimit(1).minimumScaleFactor(0.65); Spacer(minLength: 0); if wide, hot, let n = t.then { Text("then").font(Look.din(22)); Arrow(Move(n).kind, height: 28) } }.padding(.horizontal, 12).frame(height: tight ? 42 : 52)
             Rectangle().fill(hot ? .black : .white).frame(height: 2)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 if t.stale { Text("No GPS").font(Look.din(44)); Spacer(minLength: 0) }
-                else { Count(words: big.number, size: 74); if let u = big.unit { Text(u).font(Look.din(29)) }; Spacer(minLength: 5); Text(far).font(Look.din(32)) }
+                else { Count(words: big.number, size: tight ? 50 : 74); if let u = big.unit { Text(u).font(Look.din(tight ? 24 : 29)) }; Spacer(minLength: 5); Text(far).font(Look.din(tight ? 26 : 32)) }
             }.lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 12).frame(maxHeight: .infinity)
         }
     }

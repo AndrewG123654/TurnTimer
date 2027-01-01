@@ -45,7 +45,7 @@ public struct StartScreen: View {
         VStack(alignment: .leading, spacing: 12) {
             if let last {
                 HStack(spacing: 12) {
-                    Text("Last drive: off by about \(Int(last.miss.rounded())) sec").font(type(20)).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 0)
+                    Text("Turn times were off by about \(Int(last.miss.rounded())) sec last drive").font(type(20)).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 0)
                     ShareLink(item: last.file) { Text("Share").font(type(20)).underline().frame(minWidth: 60, minHeight: 48, alignment: .trailing).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Share last drive").accessibilityHint("The file shows where you drove")
                 }
             }
