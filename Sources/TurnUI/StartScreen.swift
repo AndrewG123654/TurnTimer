@@ -5,10 +5,10 @@ import TurnCore
 public struct StartScreen: View {
     public struct Place { let name, address: String, meters: Double?; public init(name: String, address: String, meters: Double?) { self.name = name; self.address = address; self.meters = meters } }
     @Binding var words: String
-    let places: [Place], recent, busy, looking: Bool, problem: String?, last: LastDrive?, find, cancel, demo: () -> Void, go: (Int) -> Void
+    let places: [Place], recent, busy, looking: Bool, problem: String?, last: LastDrive?, resume: String?, ends: String?, find, cancel, demo: () -> Void, again: () -> Void, go: (Int) -> Void
     @Environment(\.dynamicTypeSize) private var size
-    public init(words: Binding<String>, places: [Place], recent: Bool, busy: Bool, looking: Bool, problem: String?, last: LastDrive? = nil, find: @escaping () -> Void, cancel: @escaping () -> Void, demo: @escaping () -> Void, go: @escaping (Int) -> Void) {
-        _words = words; self.places = places; self.recent = recent; self.busy = busy; self.looking = looking; self.problem = problem; self.last = last; self.find = find; self.cancel = cancel; self.demo = demo; self.go = go
+    public init(words: Binding<String>, places: [Place], recent: Bool, busy: Bool, looking: Bool, problem: String?, last: LastDrive? = nil, resume: String? = nil, ends: String? = nil, again: @escaping () -> Void = {}, find: @escaping () -> Void, cancel: @escaping () -> Void, demo: @escaping () -> Void, go: @escaping (Int) -> Void) {
+        _words = words; self.places = places; self.recent = recent; self.busy = busy; self.looking = looking; self.problem = problem; self.last = last; self.resume = resume; self.ends = ends; self.again = again; self.find = find; self.cancel = cancel; self.demo = demo; self.go = go
     }
     /// Follows Apple's own steps for body text; headings grow less, as Apple's do.
     private func type(_ points: Double) -> Font {
@@ -22,7 +22,14 @@ public struct StartScreen: View {
             ScrollView { VStack(alignment: .leading, spacing: 0) {
                 Plate(radius: 14, inset: 5) { Text("Where to?").font(type(34)).padding(.horizontal, 18).padding(.vertical, 12) }.fixedSize().padding(.leading, -5).padding(.top, 12).padding(.bottom, 18).accessibilityAddTraits(.isHeader)
                 box
-                if let problem { Text(problem).font(type(20)).padding(.top, 20) }
+                if let problem {
+                    Text(problem).font(type(20)).padding(.top, 20)
+                    if problem.hasSuffix("in Settings.") { Button { Phone.open(URL(string: "app-settings:")!) { _ in } } label: { Text("Open Settings").font(type(20)).underline().frame(minHeight: 48).contentShape(.rect) }.buttonStyle(.plain) }
+                }
+                // The phone closed the app in the middle of a trip.
+                if let resume, !busy, words.isEmpty {
+                    Button(action: again) { Plate(radius: 14, inset: 5) { Text("Continue to \(resume)").font(type(24)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 14) }.fixedSize(horizontal: false, vertical: true).contentShape(.rect) }.buttonStyle(.plain).padding(.top, 20).padding(.horizontal, -5)
+                }
                 if busy || looking {
                     HStack(spacing: 14) {
                         ProgressView(); Text(busy ? "Getting your route" : "Searching").font(type(20)); Spacer()
@@ -49,6 +56,7 @@ public struct StartScreen: View {
                     ShareLink(item: last.file) { Text("Share").font(type(20)).underline().frame(minWidth: 60, minHeight: 48, alignment: .trailing).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Share last drive").accessibilityHint("The file shows where you drove")
                 }
             }
+            if let ends { Text(ends).font(type(20)).fixedSize(horizontal: false, vertical: true) }
             Text("If a road sign disagrees, trust the road sign.").font(type(17)).foregroundStyle(Look.quiet)
             Button(action: demo) { Text("Watch a practice drive").font(type(20)).padding(big ? 16 : 0).frame(maxWidth: .infinity, minHeight: 56).overlay { RoundedRectangle(cornerRadius: 8).stroke(Look.quiet, lineWidth: 2) }.contentShape(.rect) }
                 .buttonStyle(.plain).disabled(busy)

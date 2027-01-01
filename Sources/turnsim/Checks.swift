@@ -260,6 +260,16 @@ enum Checks {
             if on { missed += fits.filter { $0.value > 130 && !got.contains($0.key) && !other.contains($0.key) }.keys } } }
         ok("after each turn, says how long until the next, once", timesSaid > 0 && twice == 0 && missed.isEmpty && misread.isEmpty && crowded == 0, "(\(timesSaid) said, twice \(twice), missed \(missed), crowded \(crowded)) \(misread.prefix(4))")
         ok("that line can be switched off", offSaid == 0)
+        // Another maps app may know a different turn, so over it our voice gives the time and never a road or a direction.
+        var over: [String] = []; for q in routes { let e = TurnEngine(route: q); e.otherMap = true; for f in Drive(q, me, seed: 3).fixes { let i = e.update(f); if i.between, let s = i.say { over.append(s) } } }
+        ok("over another maps app the voice says only the time", over.count > 3 && over.allSatisfy { $0.hasPrefix("Next turn in ") || $0.hasPrefix("You\u{2019}ll arrive in ") }, "(\(over.count) said)")
+        // After a missed turn: the new way, by distance, and not the same warning twice.
+        let e14 = TurnEngine(route: r); e14.replace(route: r); let first = e14.announce() ?? "", far14 = e14.info(now: 0).meters
+        ok("after a missed turn it says the new way", first.hasPrefix("New route. ") && first.contains("onto") == r.stretches[0].instruction.contains("onto") && (far14 < 76 || first.contains("In ")), first)
+        let e15 = TurnEngine(route: r); var named = 0, late = 0; for f in Drive(r, me, seed: 3).fixes { let i = e15.update(f); if i.fresh { named += 1; if i.fraction < 0.05 { late += 1 } } }
+        ok("the sign names the next road only right after a turn", named > 20 && named < r.stretches.count * 12, "(\(named) s, \(late) near a turn)")
+        let day = ISO8601DateFormatter().date(from: "2027-01-08T20:00:00Z")!, file = "junk<key>ExpirationDate</key>\n\t<date>2027-01-08T20:00:00Z</date>junk"
+        ok("warns two days before a free install stops opening", Install.says(file, now: day.addingTimeInterval(-3 * 86400)) == nil && Install.says(file, now: day.addingTimeInterval(-86400))?.contains("stops opening") == true && Install.says("nothing", now: day) == nil, Install.says(file, now: day.addingTimeInterval(-86400)) ?? "")
         let spans: [(Double, String)] = [(65, "a minute"), (95, "a minute and a half"), (125, "2 minutes"), (170, "2 and a half minutes"), (360, "6 minutes"), (3600, "1 hour"), (3905, "1 hour and 5 minutes")]
         ok("times are said the way people say them", spans.allSatisfy { Words.long($0.0) == $0.1 }, spans.filter { Words.long($0.0) != $0.1 }.map { Words.long($0.0) }.joined(separator: "; "))
         let spoke: [(String, String)] = [("Turn right onto S La Brea Ave", "Turn right onto South La Brea Avenue"), ("Turn left onto W 3rd St", "Turn left onto West 3rd Street"), ("Keep left on CA-110 N toward I-5 North", "Keep left on Highway 1 10 North toward Interstate 5 North"),

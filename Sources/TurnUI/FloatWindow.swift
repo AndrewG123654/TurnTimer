@@ -58,7 +58,7 @@ import TurnCore
     /// Draws the sign when it has changed, and at least every few seconds so the window never goes blank.
     public func show(_ t: TurnInfo, now: Double) {
         guard on, sign != .top else { return }
-        let words = [t.instruction, Words.spoken(t, place: ""), "\(TurnScreen<EmptyView>.signals(t))\(t.guessed)\(dark)\(sign)\(pinched)\(over ?? "")"].joined(separator: "|")
+        let words = [t.instruction, Words.spoken(t, place: ""), "\(TurnScreen<EmptyView>.signals(t))\(t.guessed)\(t.fresh)\(dark)\(sign)\(pinched)\(over ?? "")"].joined(separator: "|")
         let r = layer.sampleBufferRenderer, dropped = r.status == .failed || r.requiresFlushToResumeDecoding      // the phone can drop the picture when the app leaves the screen or locks
         guard dropped || words != last || now - lastDrawn > 5, let frame = Self.picture(t, over: over, dark: dark, size: FloatCard.quiet(t) ? SignSize.small.shape : sign.shape, brief: sign != .big || pinched) else { return }        // drawing is the costly part
         last = words; lastDrawn = now

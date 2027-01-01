@@ -41,7 +41,7 @@ public struct RouteScreen: View {
             }.buttonStyle(.plain).accessibilityAddTraits(p == partner ? .isSelected : [])
         } }
         if partner != .none {
-            Text("\(partner.rawValue) picks its own route. Choose the same one there.").font(Look.din(19)).foregroundStyle(Look.quiet).fixedSize(horizontal: false, vertical: true)
+            Text(partner.tip).font(Look.din(19)).foregroundStyle(Look.quiet).fixedSize(horizontal: false, vertical: true)
             Text("Countdown over the map").font(Look.din(24)).padding(.top, 16).padding(.bottom, 8)
             HStack(spacing: 8) { ForEach(SignSize.all, id: \.self) { s in
                 let on = s == (SignSize.all.contains(sign) ? sign : .small), ink = on ? Color.black : .white

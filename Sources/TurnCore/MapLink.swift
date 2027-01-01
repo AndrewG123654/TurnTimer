@@ -3,14 +3,17 @@ import Foundation
 /// The maps app that shows the way while our sign floats over it.
 public enum Partner: String, CaseIterable, Sendable {
     case none = "Turn Timer", google = "Google Maps", waze = "Waze", apple = "Apple Maps"
+    /// How to get the map and the sign on the same road.
+    public var tip: String { switch self { case .none: ""; case .waze: "Waze picks its own way. If that\u{2019}s another road, the sign changes to it when it can."; case .google, .apple: "In \(rawValue), pick the same road, then tap \(self == .google ? "Start" : "Go")." } }
     /// Just brings the app forward, without starting its directions over.
     public var app: URL? { switch self { case .none: nil; case .google: URL(string: "comgooglemaps://"); case .waze: URL(string: "waze://"); case .apple: URL(string: "maps://") } }
     /// The company's own documented link: opens the app if it's there, the website if not.
+    /// Google's link could start directions by itself, but then it picks the road. This way it shows its routes first, so you can pick the one being counted.
     public func link(to p: Point) -> URL? {
         let at = String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"), p.lat, p.lon)
         switch self {
         case .none: return nil
-        case .google: return URL(string: "https://www.google.com/maps/dir/?api=1&destination=\(at)&travelmode=driving&dir_action=navigate")
+        case .google: return URL(string: "https://www.google.com/maps/dir/?api=1&destination=\(at)&travelmode=driving")
         case .waze: return URL(string: "https://waze.com/ul?ll=\(at)&navigate=yes")
         case .apple: return URL(string: "https://maps.apple.com/?daddr=\(at)&dirflg=d")
         }

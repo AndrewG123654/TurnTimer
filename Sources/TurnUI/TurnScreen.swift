@@ -208,7 +208,7 @@ public struct FloatCard: View {
         Plate(hot: hot, trouble: TurnScreen<EmptyView>.troubled(t), radius: wide ? 20 : 0, inset: low ? 3 : 4, border: low ? 2 : 3) {
             if let instead { Text(instead).font(Look.din(low ? 26 : 36)).lineLimit(1).minimumScaleFactor(0.6).padding(10) }
             else if brief { short }
-            else if over != nil, !wide { if tight { row } else { bare } }
+            else if over != nil, !wide, !(t.fresh && !hot && !t.stale) { if tight { row } else { bare } }      // right after a turn it names the next road, so you can see whether the map agrees
             else { named }
         }.frame(minWidth: size.width, maxWidth: wide ? .infinity : size.width).frame(height: size.height)
     }

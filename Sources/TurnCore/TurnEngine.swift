@@ -25,6 +25,7 @@ public struct TurnInfo: Sendable {
     public var act = false               // time to act: the sign is yellow. One rule for the sign and the voice, and it stays on until the turn is done
     public var here = false              // this is the turn
     public var held = false              // standing in line for the turn, usually at a red light: seconds can't be known
+    public var fresh = false             // the last turn was just made: the moment to name the next one
     public var note: Note?               // something the driver should know instead of a number
     public enum Note: String, Codable, Sendable { case differentRoute, noSignal }
 }
@@ -43,6 +44,7 @@ public final class TurnEngine {
     public private(set) var progress = 0.0
     private var last: Fix?, matched: Double?, strays = 0, misses = 0, offRoute = false, arrived = false
     public var tellsNext = true                                  // after each turn, say how long until the next one
+    public var otherMap = false                                  // another maps app gives the directions. It may know a different turn, so our voice never names one
     private var since: (stretch: Int, time: Double)?             // when this stretch got properly under way
     private var enteredAt: Double?, clean = false, spoken: Set<String> = [], warnedAt: Double?
     private var reach = 500.0                                    // how far ahead we could be since the last good match
@@ -285,6 +287,7 @@ public final class TurnEngine {
                         guessed: guess, nextGuessed: i + 1 < route.stretches.count && route.stretches[i + 1].guessed == true && expected(i + 1) > 40)
         if adaptive, let l = low, l.stretch == i, secs > l.seconds, secs < l.seconds + max(10, l.seconds * Self.hold) { out.seconds = l.seconds }
         if let a = acting, a.stretch == i { out.act = true; out.here = a.here }
+        out.fresh = since.map { $0.stretch == i && now - $0.time < 8 } ?? false
         out.held = held && out.seconds < 57.5 && !out.here && !out.guessed && !arrived
         return out
     }
@@ -306,7 +309,7 @@ public final class TurnEngine {
             return m.kind == .straight || m.kind == .arrive || (last?.time ?? 0) - (warnedAt ?? 0) < 6 ? nil : m.action
         }
         if t.guessed { return nil }                                 // no promises about time until Apple has timed this road
-        if t.seconds <= 115, expected(i) >= 150, spoken.insert("\(i)far").inserted {
+        if t.seconds <= 125, expected(i) >= 150, spoken.insert("\(i)far").inserted {
             spoken.insert("\(i)next")
             return "In about 2 minutes, " + t.instruction.lowercasedFirst
         }
@@ -324,6 +327,14 @@ public final class TurnEngine {
         var close = 1; while i + close < route.stretches.count, expected(i + close) < 45 { close += 1 }
         return close > 2 ? ", then \(close) close together" : ""
     }
+    /// After a missed turn, the first words about the new way. It goes by distance, because Apple hasn't timed that road yet.
+    public func announce() -> String? {
+        let t = info(now: last?.time ?? 0), i = t.stretch; guard !arrived, !offRoute else { return nil }
+        let lead = t.meters > 2400 ? "In \(Int((t.meters / 1609.34).rounded())) miles, " : Words.ahead(t.meters)
+        if t.meters < 300 { spoken.insert("\(i)near"); spoken.insert("\(i)far") }             // that was the warning
+        if t.meters <= 2400 { spoken.insert("\(i)next") }
+        return "New route. " + (lead.isEmpty ? t.instruction : lead + t.instruction.lowercasedFirst)
+    }
     /// A few seconds after a turn: "Next turn in 6 minutes". Under 3 minutes it names the turn, and the 2-minute warning stays quiet.
     private func next(_ i: Int, _ t: TurnInfo) -> String? {
         guard tellsNext, !arrived, !offRoute, !t.guessed, !t.act, t.seconds >= 60, let s = since, s.stretch == i, let n = last?.time, n - s.time >= 6, n - s.time < 90, spoken.insert("\(i)next").inserted else { return nil }
@@ -331,6 +342,7 @@ public final class TurnEngine {
         if t.seconds < 180 { spoken.insert("\(i)far") }
         if t.seconds < 90 { spoken.insert("\(i)lane") }
         if m.kind == .arrive { return "You\u{2019}ll arrive in \(long)" }
+        if otherMap { return "Next turn in \(long)" }
         if t.seconds < 180 { return "In about \(long), " + t.instruction.lowercasedFirst }
         return ([.exitLeft, .exitRight].contains(m.kind) ? "Your exit is in " : "Next turn in ") + long + bunch(i)
     }
@@ -380,7 +392,7 @@ public enum Words {
     }
     /// What to show when a number would mislead.
     public static func says(_ n: TurnInfo.Note) -> (big: String, small: String) {
-        switch n { case .differentRoute: ("Different route", "Follow your maps app"); case .noSignal: ("No signal", "Follow the road signs") }
+        switch n { case .differentRoute: ("Different route", "Follow your maps app"); case .noSignal: ("No internet", "Follow the road signs") }
     }
     /// How soon the turn after this one follows it.
     public static func gap(_ s: Double) -> String { s < 10 ? "right after" : time(s) + " later" }

@@ -87,7 +87,7 @@ enum Testing {
         #endif
     }
     let gps = CLLocationManager(), voice = AVSpeechSynthesizer()
-    private var goal: (name: String, point: Point)?, clock: Timer?, times: Task<Void, Never>?, pretend: Task<Void, Never>?, giveUp: Task<Void, Never>?
+    private var goal: (name: String, point: Point)?, same: String?, kept = 0.0, clock: Timer?, times: Task<Void, Never>?, pretend: Task<Void, Never>?, giveUp: Task<Void, Never>?
     private var hushed = 0.0                                       // when we last let go of the sound, which also pauses the floating sign
     private var opened = false                                     // a maps app was opened and the sign should have floated
     // Ask the phone whether there's a call. Guessing from sound interruptions got stuck: Siri or an alarm starts one, and Apple
@@ -129,7 +129,7 @@ enum Testing {
 
     public func go(to name: String, _ p: Point) {
         if gps.accuracyAuthorization == .reducedAccuracy, allowed { problem = "Turn on Precise Location for this app in Settings."; return }
-        pretend?.cancel(); pretend = nil; problem = nil; goal = (name, p); waiting = true; busy = true
+        pretend?.cancel(); pretend = nil; problem = nil; goal = (name, p); same = nil; waiting = true; busy = true
         if gps.authorizationStatus == .notDetermined { gps.requestWhenInUseAuthorization() }
         gps.startUpdatingLocation()
         giveUp?.cancel()
@@ -145,7 +145,12 @@ enum Testing {
         }
     }
 
+    /// Picks up a trip the phone cut short: same place, same road, and no questions.
+    public func proceed(_ u: Unfinished) { go(to: u.name, u.point); if waiting { same = u.way } }
+    private func keep() { if pretend == nil, let g = goal, let e = engine { kept = now; Unfinished.saved = .init(name: g.name, point: g.point, way: e.route.way, seen: Date()) } }
+
     public func stop() {
+        if engine != nil, pretend == nil { Unfinished.saved = nil }; same = nil
         save(); gps.stopUpdatingLocation(); clock?.invalidate(); times?.cancel(); giveUp?.cancel(); pretend?.cancel(); pretend = nil; voice.stopSpeaking(at: .immediate)
         asked += 1; engine = nil; info = nil; log = nil; goal = nil; choices = []; spares = []; float.on = false; waiting = false; busy = false
         splits = []; failed = false; opened = false; resting = nil; arrivedAt = nil; course = nil; cantFloat = nil; here = nil     // the practice drive's pretend spot must not linger
@@ -194,13 +199,14 @@ enum Testing {
         if waiting { waiting = false; search(from: f.point) }
         guard let e = engine else { return }
         let wasDone = e.info(now: f.time).arrived, was = e.info(now: f.time), i = e.update(f); spread(i, f.time); if !wasDone { log?.add(f) }
+        if f.time - kept > 60, !i.arrived { keep() }
         if let s = i.say, !quietly || (i.between && info?.note == nil && !onCall) { say(s) }
-        if i.arrived, !wasDone { if !quietly { say("You have arrived") }; save(); rest() }      // GPS stays on until the trip is put away, or the phone may freeze the app with "Here" still showing
+        if i.arrived, !wasDone { if pretend == nil { Unfinished.saved = nil }; if !quietly { say("You have arrived") }; save(); rest() }      // GPS stays on until the trip is put away, or the phone may freeze the app with "Here" still showing
         if !i.offRoute { failed = false }
         if i.stretch != was.stretch { save() }                     // so closing the app mid-drive loses nothing
         if i.offRoute, !was.offRoute, pretend == nil { splits = splits.filter { f.time - $0 < 300 } + [f.time] }
         // Already on one of the other ways? Change to it at once, without asking Apple.
-        if i.offRoute, pretend == nil { for (n, r) in spares.enumerated() { if let at = r.joined(f) { let old = e.route; spares[n] = old; if !splits.isEmpty { splits.removeLast() }; asked += 1; busy = false; failed = false; begin(r, again: true, at: at); spread(e.info(now: f.time), f.time); return } } }
+        if i.offRoute, pretend == nil { for (n, r) in spares.enumerated() { if let at = r.joined(f) { let old = e.route; spares[n] = old; if !splits.isEmpty { splits.removeLast() }; asked += 1; busy = false; failed = false; begin(r, again: true, at: at); spread(e.info(now: f.time), f.time); tell(e); return } } }
         // With another maps app leading, ask Apple less and less often: it allows only so many questions a minute.
         let pause = partner == .none ? 15.0 : [15, 30, 60][min(2, max(0, splits.count - 1))]
         if i.offRoute, !busy, pretend == nil, Date().timeIntervalSince(lastSearch) > pause { search(from: f.point) }
@@ -218,12 +224,13 @@ enum Testing {
                     let all = try await AppleRoute.choices(g.name, p, g.point)
                     guard asked == mine else { return }        // stopped or changed while waiting
                     choices = all.sorted { ($0.trip / 60).rounded() < ($1.trip / 60).rounded() }; gps.stopUpdatingLocation()       // no need for GPS while choosing
+                    if let w = same { same = nil; choose(choices.firstIndex { $0.way == w } ?? 0, back: true) }
                 } else {
                     // Of the ways from here, take the one that goes the way you're already driving.
                     let all = try await AppleRoute.choices(g.name, p, g.point)
                     guard asked == mine else { return }
                     let n = all.firstIndex { r in course.map { Route.turn($0, r.heading(at: 0, ahead: 60)) < 60 } ?? true } ?? 0
-                    failed = false; spares = all; spares.remove(at: n); begin(all[n], again: true)
+                    failed = false; spares = all; spares.remove(at: n); begin(all[n], again: true); if let e = engine { tell(e) }
                 }
             } catch {
                 guard asked == mine else { return }
@@ -233,11 +240,14 @@ enum Testing {
         }
     }
 
+    /// After a missed turn, say what's next on the new way. Another maps app says its own.
+    private func tell(_ e: TurnEngine) { if !quietly, let s = e.announce() { say(s) } }
+
     /// A way was tapped: start counting, float the sign, and open the other maps app if one was picked.
-    public func choose(_ n: Int) {
+    public func choose(_ n: Int, back: Bool = false) {
         guard choices.indices.contains(n), let g = goal else { return }
         UserDefaults.standard.set(true, forKey: "settled"); let r = choices[n]; spares = choices; spares.remove(at: n); choices = []; gps.startUpdatingLocation(); begin(r); if let i = info { spread(i, now) }
-        guard let u = partner.link(to: g.point) else { return }
+        guard let u = back ? partner.app : partner.link(to: g.point) else { return }          // after a cut, its directions are usually still running
         #if os(iOS)
         if float.sign == .top { leave(u, tries: 2); return }
         Task {
@@ -274,7 +284,8 @@ enum Testing {
         if engine == nil { float.started = false }; float.on = true
         if let e = engine { e.replace(route: r, at: at) } else { let l = Self.saved(); engine = TurnEngine(route: r, learner: l); log = pretend == nil ? TripLog(at: now, learner: l) : nil }
         log?.add(route: r, at: now, from: at)
-        engine!.tellsNext = tellsNext
+        engine!.tellsNext = tellsNext; engine!.otherMap = quietly
+        keep()
         #if os(iOS)
         Phone.awake(true)
         #endif

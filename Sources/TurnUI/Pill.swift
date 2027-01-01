@@ -20,8 +20,8 @@ struct PillTime: View {
     static func words(_ t: TurnInfo) -> (number: String, unit: String?) {
         if t.arrived { return ("Here", nil) }
         if t.note == .differentRoute { return ("Use map", nil) }
-        if t.note == .noSignal { return ("No signal", nil) }
-        if t.offRoute { return ("New way", nil) }
+        if t.note == .noSignal { return ("No internet", nil) }
+        if t.offRoute { return ("Rerouting", nil) }
         if t.stale { return ("No GPS", nil) }
         if t.guessed { let m = Words.distance(t.meters).split(separator: " ").map(String.init); return (m[0], m[1]) }
         return Words.clock(t)

@@ -11,6 +11,7 @@ public struct RootScreen: View {
     @State private var searched = ""   // `searched`: the words the results are for
     @State private var recent = Recent.all
     @State private var last: LastDrive?
+    @State private var resume = Unfinished.saved
     @Environment(\.scenePhase) private var phase
     @State private var left = false
     let demo: Bool
@@ -38,6 +39,7 @@ public struct RootScreen: View {
                 guard words.count > 2, words != searched, !drive.busy, drive.engine == nil else { return }
                 try? await Task.sleep(for: .milliseconds(450)); if !Task.isCancelled, !drive.busy, drive.engine == nil { find() }
             }
+            .onChange(of: drive.engine == nil) { if drive.engine != nil { words = "" } else { resume = Unfinished.saved } }          // a search stays until the trip starts, so Back returns to it
             .task(id: drive.engine == nil) { if drive.engine == nil { try? await Task.sleep(for: .seconds(1)); last = await Drives.last() } }   // a second, so the drive that just ended is saved
             .onAppear { if demo { drive.showDemo() } else { drive.askLocation() } }
     }
@@ -58,8 +60,8 @@ public struct RootScreen: View {
         words.isEmpty ? recent : places.filter { p in searched == words || [p.name, p.placemark.title].contains { $0?.localizedCaseInsensitiveContains(words) == true } }.map { Recent(name: $0.name ?? "Place", address: address($0.placemark), point: Point($0.placemark.coordinate.latitude, $0.placemark.coordinate.longitude)) }
     }
     private var start: some View {
-        StartScreen(words: $words, places: shown.map { p in .init(name: p.name, address: p.address, meters: me?.meters(to: p.point)) }, recent: words.isEmpty, busy: drive.busy, looking: looking, problem: drive.problem, last: last, find: find, cancel: { drive.stop() }, demo: { drive.showDemo() }) { n in
-            let p = shown[n]; forget(); words = ""; recent = Recent.keep(p); drive.go(to: p.name, p.point)
+        StartScreen(words: $words, places: shown.map { p in .init(name: p.name, address: p.address, meters: me?.meters(to: p.point)) }, recent: words.isEmpty, busy: drive.busy, looking: looking, problem: drive.problem, last: last, resume: resume?.name, ends: Install.warning, again: { resume.map { drive.proceed($0) } }, find: find, cancel: { drive.stop() }, demo: { drive.showDemo() }) { n in
+            let p = shown[n]; forget(); recent = Recent.keep(p); drive.go(to: p.name, p.point)
         }
     }
 
@@ -115,6 +117,27 @@ struct Recent: Codable {
         let list = Array(([p] + all.filter { $0.point.meters(to: p.point) > 60 }).prefix(5))
         if let d = try? JSONEncoder().encode(list) { UserDefaults.standard.set(d, forKey: "recent") }
         return list
+    }
+}
+
+/// The trip under way, kept in case the phone closes the app. Gone once you arrive or end it.
+public struct Unfinished: Codable, Sendable {
+    public var name: String, point: Point, way: String, seen: Date
+    static var saved: Unfinished? {
+        get { UserDefaults.standard.data(forKey: "trip").flatMap { try? JSONDecoder().decode(Self.self, from: $0) }.flatMap { abs($0.seen.timeIntervalSinceNow) < 1800 ? $0 : nil } }
+        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "trip") }
+    }
+}
+
+/// A copy installed with a free Apple ID stops opening after 7 days, and the phone never says why. So say it before.
+public enum Install {
+    static let warning: String? = {
+        guard let u = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"), let d = try? Data(contentsOf: u) else { return nil }
+        return says(String(decoding: d, as: UTF8.self), now: Date())
+    }()
+    public static func says(_ profile: String, now: Date) -> String? {
+        guard let r = profile.range(of: #"<key>ExpirationDate</key>\s*<date>[^<]+"#, options: .regularExpression), let day = profile[r].split(separator: ">").last.flatMap({ try? Date(String($0), strategy: .iso8601) }), day.timeIntervalSince(now) < 2 * 86400 else { return nil }
+        return "This copy stops opening \(day.formatted(.dateTime.weekday(.wide).hour())). Install it again before then."
     }
 }
 
