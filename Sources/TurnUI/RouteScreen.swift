@@ -18,7 +18,7 @@ public struct RouteScreen: View {
                 }.buttonStyle(.plain).accessibilityAddTraits(p == partner ? .isSelected : [])
             } }
             if partner != .none { Text("If the two disagree, follow \(partner.rawValue).").font(Look.din(19)).foregroundStyle(Look.quiet) }
-            Text("Countdown on top").font(Look.din(24)).padding(.top, 16).padding(.bottom, 8)
+            Text("Countdown over the map").font(Look.din(24)).padding(.top, 16).padding(.bottom, 8)
             HStack(spacing: 8) { ForEach(SignSize.all, id: \.self) { s in
                 Button { sign = s } label: { Text(s.title).font(Look.din(24)).foregroundStyle(s == sign ? .black : .white).frame(maxWidth: .infinity, minHeight: 48).background(s == sign ? .white : .clear, in: .rect(cornerRadius: 10)).overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.white, lineWidth: 2) }.contentShape(.rect) }
                     .buttonStyle(.plain).accessibilityHint(s.note).accessibilityAddTraits(s == sign ? .isSelected : [])

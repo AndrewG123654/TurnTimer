@@ -89,12 +89,13 @@ import TurnUI
         let v = ImageRenderer(content: ZStack(alignment: .top) {
             Image(nsImage: shot.image).resizable().saturation(0.4)
             Text("Your usual maps app").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white).frame(width: phone.width - 28, height: 96).background(Color(white: 0.3), in: .rect(cornerRadius: 16)).padding(.top, 58)
-            FloatCard(t: s.t).clipShape(.rect(cornerRadius: 12)).compositingGroup().shadow(color: .black.opacity(0.35), radius: 14, y: 5).position(x: phone.width - 16 - FloatCard.size.width / 2, y: phone.height - 190)
+            FloatCard(t: s.t, brief: true, size: .init(width: 196, height: 72)).clipShape(.rect(cornerRadius: 12)).compositingGroup().shadow(color: .black.opacity(0.35), radius: 14, y: 5).position(x: phone.width - 16 - 98, y: phone.height - 190)
         }.frame(width: phone.width, height: phone.height).environment(\.colorScheme, dark ? .dark : .light))
         v.scale = 2; try save(v.cgImage!, out)
     }
 
     static func startScreen(_ out: URL) throws {
+        Phone.island = { true }
         let far = [Route](repeating: Route(name: "Rose Bowl Stadium", line: [Point(34.072, -118.3577), Point(34.1613, -118.1676)], stretches: [.init(instruction: "Arrive", meters: 23_700, seconds: 2520, kind: .freeway)]), count: 3)
         let ways = zip(far, [("CA-110 N", 2520.0), ("Ventura Fwy", 2760), ("Sunset Blvd", 3300)]).map { r, w in var r = r; r.way = w.0; r.stretches[0].seconds = w.1; return r }
         for (name, app) in [("routes", Partner.none), ("routes-google", .google)] {

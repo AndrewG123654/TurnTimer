@@ -16,7 +16,7 @@ final class Trip: XCTestCase {
         }
         app.launchArguments = ["--demo"]; app.launch(); rest(10)
         let menu = app.buttons["Sign size"]; XCTAssert(menu.waitForExistence(timeout: 10)); menu.tap(); rest(2); shot("f4-menu")
-        let top = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Top'")).firstMatch
+        let top = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Locked'")).firstMatch
         if top.exists { top.tap(); rest(2); XCUIDevice.shared.press(.home); rest(12); shot("f5-top"); rest(10); shot("f6-top-later") }
         app.terminate()
     }
@@ -32,7 +32,7 @@ final class Trip: XCTestCase {
         let place = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Coliseum'")).firstMatch
         let found = place.waitForExistence(timeout: 30); shot("01-found"); XCTAssert(found); place.tap()
         let maps = app.buttons["Apple Maps"], ready = maps.waitForExistence(timeout: 40)
-        shot("02-routes"); XCTAssert(ready); maps.tap(); let top = app.buttons["Top"]; if top.exists { top.tap() }; rest(1); shot("02-routes-picked")
+        shot("02-routes"); XCTAssert(ready); maps.tap(); let top = app.buttons["Locked"]; if top.exists { top.tap() }; rest(1); shot("02-routes-picked")
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'min' AND label CONTAINS 'mi'")).firstMatch.tap()
         rest(6); let stay = app.alerts.buttons["Stay here"]; shot("03-maps-open"); if stay.exists { stay.tap() }; rest(10); shot("04-maps-later")
         XCUIDevice.shared.press(.home); rest(4); shot("05-home")
