@@ -228,7 +228,7 @@ enum Testing {
                 } else {
                     // Of the ways from here, take the one that goes the way you're already driving.
                     let all = try await AppleRoute.choices(g.name, p, g.point)
-                    guard asked == mine else { return }
+                    guard asked == mine, info?.offRoute == true else { return }        // back on the road before Apple answered: keep the good route
                     let n = all.firstIndex { r in course.map { Route.turn($0, r.heading(at: 0, ahead: 60)) < 60 } ?? true } ?? 0
                     failed = false; spares = all; spares.remove(at: n); begin(all[n], again: true); if let e = engine { tell(e) }
                 }

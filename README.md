@@ -79,3 +79,15 @@ Private project AndrewG123654/TurnTimer. `gh workflow run iphone.yml`, then `gh 
 - `.build/release/turnsim fetch` (new Apple routes), `still <folder> <route> 2@170 3@15n start` (pictures of moments: turn number @ seconds left, n = night), `film` (video frames)
 - `.build/release/TurnTimerApp --demo` (the app on the Mac)
 Code: `TurnCore` counts, `TurnUI` is the screens, map and GPS, `TurnTimerApp` starts it, `turnsim` tests it.
+
+## Review of Jan 1 2027: still to fix (two fresh reviewers; line numbers in TurnEngine/Driving may have moved)
+Done on branch `sign-shape`: items 1, 4, 8 of the bug list, Google link shows its routes, voice over other maps never names a turn, Big names the road for 8 s after a turn, "New route" line, Continue trip, Open Settings, expiry warning. After the last three one-line fixes nothing has been rebuilt or rechecked.
+- Arriving: on the last stretch within about 150 m of the goal, count as arrived instead of "Rerouting" (big parking lots).
+- Starting in a lot or garage more than 35 m from the route counts as a wrong turn. Don't count misses before the first match within about 300 m.
+- Roundabouts ("take the second exit") draw a freeway exit arrow (`Move.swift`).
+- GPS lost right after a stop: the number can stay frozen up to 45 s. Use 5 s once a poor fix arrives.
+- "Timing..." for up to a minute after a turn: call `timeThisTurn` when the stretch changes and is still guessed.
+- Reroute falls back to Apple's first route even when it goes backwards.
+- After a call, `regain()` only runs if iOS says the interruption ended. Add a CXCallObserver delegate. Test with a real call.
+- Swiping the app away can leave the old strip on the lock screen: end it on willTerminate.
+- Some streets learn as freeways (`isFreeway` reads "toward I-405").

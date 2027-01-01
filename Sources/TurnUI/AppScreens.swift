@@ -34,7 +34,7 @@ public struct RootScreen: View {
             } message: { Text("In Settings, open General, then Picture in Picture, and turn on Start PiP Automatically.") }
             .onChange(of: phase) { if phase == .background { left = true; drive.float.away = true } else if phase == .active, left { left = false; drive.back() } }
             .onChange(of: night, initial: true) { drive.float.dark = night }
-            .onChange(of: words) { forget() }
+            .onChange(of: words) { if words != searched { forget() } }
             .task(id: words) {                                    // search as you type, after a short pause
                 guard words.count > 2, words != searched, !drive.busy, drive.engine == nil else { return }
                 try? await Task.sleep(for: .milliseconds(450)); if !Task.isCancelled, !drive.busy, drive.engine == nil { find() }

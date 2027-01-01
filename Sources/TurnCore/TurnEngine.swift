@@ -309,7 +309,7 @@ public final class TurnEngine {
             return m.kind == .straight || m.kind == .arrive || (last?.time ?? 0) - (warnedAt ?? 0) < 6 ? nil : m.action
         }
         if t.guessed { return nil }                                 // no promises about time until Apple has timed this road
-        if t.seconds <= 125, expected(i) >= 150, spoken.insert("\(i)far").inserted {
+        if t.seconds <= 125, t.seconds > 90, expected(i) >= 150, spoken.insert("\(i)far").inserted {
             spoken.insert("\(i)next")
             return "In about 2 minutes, " + t.instruction.lowercasedFirst
         }
