@@ -238,8 +238,9 @@ public struct FloatCard: View {
             VStack(alignment: .trailing, spacing: 0) {
                 Group { if t.stale { Text("No GPS").font(Look.din(40)) } else { number(68, unit: 29) } }.frame(height: 56)
                 HStack(spacing: 7) {
-                    if hot, let n = t.then { Text("then").font(Look.din(24)); Arrow(Move(n).kind, height: 27) } else if let s = move.shield { ShieldSign(s: s, height: 29) }
+                    if let s = move.shield, !hot || t.then == nil { ShieldSign(s: s, height: 29) }
                     Text(t.stale ? "last \(far)" : far).font(Look.din(t.stale ? 25 : 29)).foregroundStyle(t.stale ? AnyShapeStyle(Look.quiet) : AnyShapeStyle(.foreground))
+                    if hot, let n = t.then { Text("then").font(Look.din(24)).padding(.leading, 5); Arrow(Move(n).kind, height: 27) }          // after the distance, which belongs to the first turn
                 }.frame(height: 34)
             }
         }.lineLimit(1).padding(.horizontal, 12)
