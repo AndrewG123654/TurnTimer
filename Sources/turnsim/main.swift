@@ -24,8 +24,9 @@ case "replay": // turnsim replay <drive files>: real drives from the phone, with
         print("\(m) s before the turn, \(ours.filter { $0.left == m }.count) turns: ours \(s(ours)), Apple's \(s(apples))") }
 case "voice": // turnsim voice: everything said on each saved route
     for r in load() { let e = TurnEngine(route: r); print("--", r.name); for f in Drive(r, Driver(), seed: 3).fixes { let i = e.update(f); if let s = i.say { print(String(format: "%5.0f m %4.0f s  ", i.meters, i.seconds), Words.aloud(s)) } } }
-case "check": Checks.run(load())
+case "check": Hard.options(); Checks.run(load())
 case "hard": Hard.run(load(), Array(CommandLine.arguments.dropFirst(2)))   // turnsim hard [seeds from] [seeds to]
+case "stops": Hard.stops(load(), Array(CommandLine.arguments.dropFirst(2)))   // turnsim stops [seeds from] [seeds to]
 case "commute": Hard.commute(load(), Array(CommandLine.arguments.dropFirst(2)))   // turnsim commute [seeds from] [seeds to]
 case "icon": // turnsim icon <file.png>
     MainActor.assumeIsolated { let v = ImageRenderer(content: AppIcon()); v.isOpaque = true; let d = CGImageDestinationCreateWithURL(URL(filePath: CommandLine.arguments[2]) as CFURL, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(d, v.cgImage!, nil); precondition(CGImageDestinationFinalize(d)) }
