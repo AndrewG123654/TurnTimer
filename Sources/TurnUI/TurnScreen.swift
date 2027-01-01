@@ -208,7 +208,7 @@ public struct FloatCard: View {
         Plate(hot: hot, trouble: TurnScreen<EmptyView>.troubled(t), radius: wide ? 20 : 0, inset: low ? 3 : 4, border: low ? 2 : 3) {
             if let instead { Text(instead).font(Look.din(low ? 26 : 36)).lineLimit(1).minimumScaleFactor(0.6).padding(10) }
             else if brief { short }
-            else if over != nil, !wide { bare }
+            else if over != nil, !wide { if tight { row } else { bare } }
             else { named }
         }.frame(minWidth: size.width, maxWidth: wide ? .infinity : size.width).frame(height: size.height)
     }
@@ -230,6 +230,19 @@ public struct FloatCard: View {
                 Spacer(minLength: 0); Text(t.stale ? "last \(far)" : far).font(Look.din(t.stale ? 30 : 38)).foregroundStyle(t.stale ? AnyShapeStyle(Look.quiet) : AnyShapeStyle(.foreground))
             }.frame(height: 44)
         }.lineLimit(1).padding(.horizontal, 10)
+    }
+    /// The same three things in a wider, lower sign.
+    private var row: some View {
+        HStack(spacing: 8) {
+            Arrow(move.kind, height: 72); Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 0) {
+                Group { if t.stale { Text("No GPS").font(Look.din(40)) } else { number(68, unit: 29) } }.frame(height: 56)
+                HStack(spacing: 7) {
+                    if hot, let n = t.then { Text("then").font(Look.din(24)); Arrow(Move(n).kind, height: 27) } else if let s = move.shield { ShieldSign(s: s, height: 29) }
+                    Text(t.stale ? "last \(far)" : far).font(Look.din(t.stale ? 25 : 29)).foregroundStyle(t.stale ? AnyShapeStyle(Look.quiet) : AnyShapeStyle(.foreground))
+                }.frame(height: 34)
+            }
+        }.lineLimit(1).padding(.horizontal, 12)
     }
     private var tight: Bool { size.height < 130 }                  // the opened strip has less height than the lock screen
     private var named: some View {

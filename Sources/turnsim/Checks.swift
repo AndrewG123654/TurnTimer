@@ -27,6 +27,8 @@ enum Checks {
 
         MainActor.assumeIsolated {
             let none = SignSize.all; Phone.island = { true }; let all = SignSize.all
+            // A real iPhone keeps floating windows about the same height, so the narrower picture covers less.
+            ok("Small covers less of the map than Big", SignSize.small.shape.width / SignSize.small.shape.height < SignSize.big.shape.width / SignSize.big.shape.height * 0.8)
             ok("Locked is offered only on phones with the strip", none == [.big, .small] && all == [.big, .small, .top])
         }
         let noon = Date(timeIntervalSince1970: 1_798_747_200), la = Point(34.05, -118.25)          // Dec 31 2026, noon in Los Angeles

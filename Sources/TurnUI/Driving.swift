@@ -1,4 +1,7 @@
 import AVFoundation
+#if os(iOS)
+import CallKit
+#endif
 import CoreLocation
 import MapKit
 import SwiftUI
@@ -87,7 +90,14 @@ enum Testing {
     private var goal: (name: String, point: Point)?, clock: Timer?, times: Task<Void, Never>?, pretend: Task<Void, Never>?, giveUp: Task<Void, Never>?
     private var hushed = 0.0                                       // when we last let go of the sound, which also pauses the floating sign
     private var opened = false                                     // a maps app was opened and the sign should have floated
-    private var onCall = false                                     // a call pauses the floating sign; that isn't a tap on its button
+    // Ask the phone whether there's a call. Guessing from sound interruptions got stuck: Siri or an alarm starts one, and Apple
+    // doesn't promise to say when it ends, which would leave the spoken line and the sign's button dead for the rest of the drive.
+    #if os(iOS)
+    private let calls = CXCallObserver()
+    private var onCall: Bool { calls.calls.contains { !$0.hasEnded } }
+    #else
+    private let onCall = false
+    #endif
     private var lastSearch = Date.distantPast, waiting = false, asked = 0, splits: [Double] = [], log: TripLog?, failed = false, resting: (at: Point, since: Double)?, arrivedAt: Double?   // `asked` numbers each search, so late answers to old ones are ignored
 
     public override init() {
@@ -95,11 +105,13 @@ enum Testing {
         gps.delegate = self; gps.desiredAccuracy = kCLLocationAccuracyBestForNavigation; gps.activityType = .automotiveNavigation; voice.delegate = self
         float.change = { [weak self] in guard let self, !self.onCall, self.now > self.hushed + 2 else { return }; self.sign = self.sign == .big ? .small : .big }
         #if os(iOS)
-        // After a phone call the floating sign needs its sound session back.
+        // Something took the sound: a call, Siri, an alarm. The floating sign needs its own back, even if nobody says it's over.
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             let over = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue
-            MainActor.assumeIsolated { self?.onCall = !over }; guard over else { return }
-            MainActor.assumeIsolated { if self?.float.on == true { FloatWindow.sound() } }
+            MainActor.assumeIsolated {
+                guard let self else { return }; self.hushed = self.now                  // it also pauses the sign; that isn't a tap on its button
+                Testing.note("sound \(over ? "back" : "taken")"); if over { self.regain() } else { Task { [weak self] in try? await Task.sleep(for: .seconds(5)); self?.regain() } }
+            }
         }
         gps.pausesLocationUpdatesAutomatically = false            // a pause could end the drive until the app is reopened
         gps.allowsBackgroundLocationUpdates = true; gps.showsBackgroundLocationIndicator = true   // needs "location" in the app's background modes
@@ -136,10 +148,16 @@ enum Testing {
     public func stop() {
         save(); gps.stopUpdatingLocation(); clock?.invalidate(); times?.cancel(); giveUp?.cancel(); pretend?.cancel(); pretend = nil; voice.stopSpeaking(at: .immediate)
         asked += 1; engine = nil; info = nil; log = nil; goal = nil; choices = []; spares = []; float.on = false; waiting = false; busy = false
-        splits = []; failed = false; onCall = false; opened = false; resting = nil; arrivedAt = nil; course = nil; cantFloat = nil; here = nil     // the practice drive's pretend spot must not linger
+        splits = []; failed = false; opened = false; resting = nil; arrivedAt = nil; course = nil; cantFloat = nil; here = nil     // the practice drive's pretend spot must not linger
         rest()
         #if os(iOS)
         lock.stop()
+        #endif
+    }
+    /// Take the quiet sound session back, unless there's a call or we're mid-sentence.
+    private func regain() {
+        #if os(iOS)
+        if float.on, !onCall, !voice.isSpeaking { FloatWindow.sound() }
         #endif
     }
     /// Let the screen sleep again.
@@ -233,7 +251,7 @@ enum Testing {
 
     /// The app is on screen again: put the floating sign away, and repair anything that broke while it was gone.
     public func back() {
-        float.away = false; onCall = false; float.land(); guard engine != nil else { return }
+        float.away = false; float.land(); guard engine != nil else { return }
         if opened, !float.started { noFloat = true }
         opened = false; fit()
         #if os(iOS)
