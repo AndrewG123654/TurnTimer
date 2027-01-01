@@ -6,13 +6,14 @@ public struct TripLog: Codable, Sendable {
     public struct Step: Codable, Sendable {
         var t: Double                                                       // seconds since the drive began
         var fix: [Double]?, route: Route?, ahead: [Double]?, here: [Double]?   // exactly one of these
+        var at: Double?                                                     // how far along that route we already were
     }
     public let started: Date, learner: Learner
     public private(set) var steps: [Step] = []
     let zero: Double
     public init(at now: Double, learner: Learner, started: Date = Date()) { zero = now; self.learner = learner; self.started = started }
 
-    public mutating func add(route: Route, at now: Double) { steps.append(Step(t: now - zero, route: route)) }
+    public mutating func add(route: Route, at now: Double, from: Double = 0) { steps.append(Step(t: now - zero, route: route, at: from > 0 ? from : nil)) }
     public mutating func add(_ f: Fix) { steps.append(Step(t: f.time - zero, fix: [f.point.lat, f.point.lon, f.accuracy, f.speed, f.course])) }
     /// A newer Apple time for a later stretch.
     public mutating func add(stretch i: Int, seconds: Double, at now: Double) { steps.append(Step(t: now - zero, ahead: [Double(i), seconds])) }
@@ -27,7 +28,7 @@ public struct TripLog: Codable, Sendable {
     public func replay(adaptive: Bool = true) -> [Miss] {
         var e: TurnEngine?, said: [(t: Double, seconds: Double)] = [], misses: [Miss] = []
         for s in steps {
-            if let r = s.route { if let e { e.replace(route: r) } else { e = TurnEngine(route: r, learner: learner, adaptive: adaptive) }; said = [] }
+            if let r = s.route { if let e { e.replace(route: r, at: s.at ?? 0) } else { e = TurnEngine(route: r, learner: learner, adaptive: adaptive) }; said = [] }
             guard let e else { continue }
             if let a = s.ahead, a.count == 2 { e.refresh(Int(a[0]), seconds: a[1]) }
             if let h = s.here, h.count > 1 { e.refreshCurrent(from: h[0], seconds: h[1], near: h.count > 3 ? (h[2], h[3]) : nil) }

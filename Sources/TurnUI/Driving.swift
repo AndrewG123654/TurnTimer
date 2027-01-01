@@ -50,6 +50,7 @@ enum Testing {
     @Published public private(set) var busy = false
     @Published public var problem: String?
     @Published public private(set) var choices: [Route] = []       // ways to go, waiting for a tap
+    private var spares: [Route] = []                               // the other ways, in case you take one of them instead
     @Published public var partner = Partner(rawValue: UserDefaults.standard.string(forKey: "partner") ?? "") ?? .none { didSet { UserDefaults.standard.set(partner.rawValue, forKey: "partner") } }
     @Published public var muted = UserDefaults.standard.bool(forKey: "muted") { didSet { UserDefaults.standard.set(muted, forKey: "muted"); if muted { voice.stopSpeaking(at: .immediate) } } }
     /// Another maps app is giving the directions, so our voice stays out of it.
@@ -72,8 +73,9 @@ enum Testing {
     /// Everything that shows the countdown gets it here, so the big sign, the floating one and the lock screen always agree.
     private func spread(_ new: TurnInfo, _ t: Double) {
         var i = new
-        // Two splits from our route in 5 minutes means the other maps app is going another way. Say that instead of counting to a turn you won't take.
-        if partner != .none, splits.count > 1, let l = splits.last, t - l < 90 { i.note = .differentRoute } else if i.offRoute, failed { i.note = .noSignal }
+        // With another maps app leading, leaving our route usually means it's going another way. It isn't a wrong turn, so never say "Rerouting".
+        // Two splits in 5 minutes: say so a little longer, instead of counting to a turn you won't take.
+        if partner != .none, i.offRoute || (splits.count > 1 && t - splits[splits.count - 1] < 90) { i.note = .differentRoute } else if i.offRoute, failed { i.note = .noSignal }
         info = i; float.over = quietly ? partner.rawValue : nil; float.show(i, now: t)
         #if os(iOS)
         lock.show(i, now: t)
@@ -131,7 +133,7 @@ enum Testing {
 
     public func stop() {
         save(); gps.stopUpdatingLocation(); clock?.invalidate(); times?.cancel(); giveUp?.cancel(); pretend?.cancel(); pretend = nil; voice.stopSpeaking(at: .immediate)
-        asked += 1; engine = nil; info = nil; log = nil; goal = nil; choices = []; float.on = false; waiting = false; busy = false
+        asked += 1; engine = nil; info = nil; log = nil; goal = nil; choices = []; spares = []; float.on = false; waiting = false; busy = false
         splits = []; failed = false; onCall = false; opened = false; resting = nil; arrivedAt = nil; course = nil; cantFloat = nil; here = nil     // the practice drive's pretend spot must not linger
         rest()
         #if os(iOS)
@@ -177,6 +179,8 @@ enum Testing {
         if !i.offRoute { failed = false }
         if i.stretch != was.stretch { save() }                     // so closing the app mid-drive loses nothing
         if i.offRoute, !was.offRoute, pretend == nil { splits = splits.filter { f.time - $0 < 300 } + [f.time] }
+        // Already on one of the other ways? Change to it at once, without asking Apple.
+        if i.offRoute, pretend == nil { for (n, r) in spares.enumerated() { if let at = r.joined(f) { let old = e.route; spares[n] = old; if !splits.isEmpty { splits.removeLast() }; asked += 1; busy = false; failed = false; begin(r, again: true, at: at); spread(e.info(now: f.time), f.time); return } } }
         // With another maps app leading, ask Apple less and less often: it allows only so many questions a minute.
         let pause = partner == .none ? 15.0 : [15, 30, 60][min(2, max(0, splits.count - 1))]
         if i.offRoute, !busy, pretend == nil, Date().timeIntervalSince(lastSearch) > pause { search(from: f.point) }
@@ -198,7 +202,8 @@ enum Testing {
                     // Of the ways from here, take the one that goes the way you're already driving.
                     let all = try await AppleRoute.choices(g.name, p, g.point)
                     guard asked == mine else { return }
-                    failed = false; begin(all.first { r in course.map { Route.turn($0, r.heading(at: 0, ahead: 60)) < 60 } ?? true } ?? all[0], again: true)
+                    let n = all.firstIndex { r in course.map { Route.turn($0, r.heading(at: 0, ahead: 60)) < 60 } ?? true } ?? 0
+                    failed = false; spares = all; spares.remove(at: n); begin(all[n], again: true)
                 }
             } catch {
                 guard asked == mine else { return }
@@ -211,7 +216,7 @@ enum Testing {
     /// A way was tapped: start counting, float the sign, and open the other maps app if one was picked.
     public func choose(_ n: Int) {
         guard choices.indices.contains(n), let g = goal else { return }
-        UserDefaults.standard.set(true, forKey: "settled"); let r = choices[n]; choices = []; gps.startUpdatingLocation(); begin(r); if let i = info { spread(i, now) }
+        UserDefaults.standard.set(true, forKey: "settled"); let r = choices[n]; spares = choices; spares.remove(at: n); choices = []; gps.startUpdatingLocation(); begin(r); if let i = info { spread(i, now) }
         guard let u = partner.link(to: g.point) else { return }
         #if os(iOS)
         if float.sign == .top { leave(u, tries: 2); return }
@@ -244,11 +249,11 @@ enum Testing {
             if tries > 1 { try? await Task.sleep(for: .seconds(1)); guard self.engine != nil else { return }; self.leave(u, tries: tries - 1) } else { self.wontOpen = true; self.cantFloat = u }
         } }
     }
-    private func begin(_ r: Route, again: Bool = false) {
+    private func begin(_ r: Route, again: Bool = false, at: Double = 0) {
         Testing.route(r, again: again)
         if engine == nil { float.started = false }; float.on = true
-        if let e = engine { e.replace(route: r) } else { let l = Self.saved(); engine = TurnEngine(route: r, learner: l); log = pretend == nil ? TripLog(at: now, learner: l) : nil }
-        log?.add(route: r, at: now)
+        if let e = engine { e.replace(route: r, at: at) } else { let l = Self.saved(); engine = TurnEngine(route: r, learner: l); log = pretend == nil ? TripLog(at: now, learner: l) : nil }
+        log?.add(route: r, at: now, from: at)
         #if os(iOS)
         Phone.awake(true)
         #endif

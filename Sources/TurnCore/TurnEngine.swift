@@ -23,6 +23,7 @@ public struct TurnInfo: Sendable {
     public var nextGuessed = false
     public var act = false               // time to act: the sign is yellow. One rule for the sign and the voice, and it stays on until the turn is done
     public var here = false              // this is the turn
+    public var held = false              // standing in line for the turn, usually at a red light: seconds can't be known
     public var note: Note?               // something the driver should know instead of a number
     public enum Note: String, Codable, Sendable { case differentRoute, noSignal }
 }
@@ -45,7 +46,7 @@ public final class TurnEngine {
     private var back: (point: Point, spots: [Double])?           // where we may have rejoined the route
     private var lostFor = 0.0                                    // longest GPS gap since the last good match
     private var tripTime: (seconds: Double, from: Double)?          // Apple's time for the rest of the trip, and where we were when it said so
-    private var acting: (stretch: Int, here: Bool)?
+    private var acting: (stretch: Int, here: Bool)?, held = false
     private var stoppedAt: Double?, settle = 0, arriveAt: Double?
     private var live: (stretch: Int, left: Double, seconds: Double, near: (to: Double, seconds: Double)?)?   // newest traffic time from here to the turn
 
@@ -117,8 +118,8 @@ public final class TurnEngine {
     public init(route: Route, learner: Learner = Learner(), adaptive: Bool = true) { self.route = route; self.learner = learner; self.adaptive = adaptive; mapBlocks(); wholeTrip() }
 
     /// Use after a reroute. Keeps what was learned.
-    public func replace(route: Route) {
-        self.route = route; progress = 0; misses = 0; offRoute = false; arrived = false
+    public func replace(route: Route, at: Double = 0) {
+        self.route = route; progress = at; held = false; misses = 0; offRoute = false; arrived = false
         enteredAt = nil; clean = false; spoken = []; last = nil; matched = nil; strays = 0; reach = 500; back = nil; lostFor = 0; stoppedAt = nil; settle = 0; live = nil; arriveAt = nil; trail = []; moved = 0; acting = nil; low = nil; mapBlocks(); wholeTrip()
     }
 
@@ -176,6 +177,8 @@ public final class TurnEngine {
         last = fix; lostFor = max(lostFor, gap)
         let stopped = fix.speed >= 0 && fix.speed < 1
         if !stopped { stoppedAt = nil } else if stoppedAt == nil { stoppedAt = fix.time }
+        // Creeping up in line doesn't end the wait. Driving off does.
+        if let s = stoppedAt, fix.time - s >= 3 { held = true } else if fix.speed > 4 { held = false }
 
         let spots = route.matches(fix.point, from: max(0, progress - 90), to: offRoute ? route.length : min(route.length, progress + reach), tolerance: 35 + fix.accuracy)
         let along: Double
@@ -281,6 +284,7 @@ public final class TurnEngine {
                         guessed: guess, nextGuessed: i + 1 < route.stretches.count && route.stretches[i + 1].guessed == true && expected(i + 1) > 40)
         if Self.hold > 0, adaptive, let l = low, l.stretch == i, secs > l.seconds, secs < l.seconds + max(10, l.seconds * Self.hold) { out.seconds = l.seconds }
         if let a = acting, a.stretch == i { out.act = true; out.here = a.here }
+        out.held = held && out.seconds < 57.5 && !out.here && !out.guessed && !arrived
         return out
     }
 
@@ -327,8 +331,8 @@ public enum Words {
         return m < 60 ? "\(max(m, 1)) min" : "\(m / 60) hr \(m % 60) min"
     }
     /// "Now" only at the turn itself. Ten seconds out there may still be a street before it.
-    public static func time(_ t: TurnInfo) -> String { t.here ? "now" : t.seconds < 10 ? "5 sec" : time(t.seconds) }
-    public static func clock(_ t: TurnInfo) -> (number: String, unit: String?) { t.here ? ("Now", nil) : clock(max(t.seconds, 5)) }
+    public static func time(_ t: TurnInfo) -> String { t.here ? "now" : t.held ? "<1 min" : t.seconds < 10 ? "5 sec" : time(t.seconds) }
+    public static func clock(_ t: TurnInfo) -> (number: String, unit: String?) { t.here ? ("Now", nil) : t.held ? ("<1", "min") : clock(max(t.seconds, 5)) }
     /// The same time split up, so the number can be drawn much bigger than its unit.
     public static func clock(_ s: Double) -> (number: String, unit: String?) {
         if s < 10 { return ("5", "sec") }

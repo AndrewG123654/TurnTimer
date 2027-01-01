@@ -78,6 +78,12 @@ public struct Route: Codable, Sendable {
     /// How far apart two headings are, 0 to 180.
     public static func turn(_ a: Double, _ b: Double) -> Double { let d = abs(a - b).truncatingRemainder(dividingBy: 360); return d > 180 ? 360 - d : d }
 
+    /// Where on this route a moving car is, if it's on the road and going the way the route goes.
+    public func joined(_ f: Fix) -> Double? {
+        guard f.course >= 0, f.speed > 3, f.accuracy <= 25 else { return nil }
+        return matches(f.point, from: 0, to: length, tolerance: 15 + f.accuracy).first { Self.turn(f.course, heading(at: $0, ahead: 40)) < 35 }
+    }
+
     /// Every place on the route between two distances that passes within `tolerance` of a point, in driving order.
     /// A route can pass the same spot twice, so the closest one isn't always the right one.
     func matches(_ p: Point, from a: Double, to b: Double, tolerance: Double) -> [Double] {

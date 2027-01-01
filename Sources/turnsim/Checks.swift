@@ -155,6 +155,18 @@ enum Checks {
             while y < 900 { t += 1; y += 27; i = e.update(go(0, min(y, 900), t, 27)) }; early = i.here
             for _ in 0..<60 { t += 1; i = e.update(go(0, 900, t, 0)) }; let waiting = i.here, yellow = i.act
             while y < 990 { t += 1; y += 5; i = e.update(go(0, min(y, 990), t, 5)) }
+            do { let e = TurnEngine(route: L); var i = e.info(now: 0), t = 0, y = 0.0
+                while y < 930 { t += 1; y += 13; i = e.update(go(0, min(y, 930), t, 13)) }; let moving = Words.time(i)
+                for k in 0..<40 { t += 1; y += k % 10 == 9 ? 2 : 0; i = e.update(go(0, y, t, k % 10 == 9 ? 2 : 0)) }; let line = Words.time(i)
+                for _ in 0..<2 { t += 1; y += 6; i = e.update(go(0, y, t, 6)) }
+                ok("waiting in line for the turn shows no seconds", moving.contains("sec") && line == "<1 min" && !i.held, "(\(moving), \(line), \(Words.time(i)))") }
+            do { let M = Route(name: "other way", line: [P(0, 0), P(0, 500), P(-2000, 500)], stretches: [Stretch(instruction: "Turn left", meters: 500, seconds: 50, kind: .street), Stretch(instruction: "Arrive", meters: 2000, seconds: 200, kind: .street)])
+                let e = TurnEngine(route: L); var t = 0, after = -1, i = e.info(now: 0), crossing = false
+                func f(_ x: Double, _ y: Double, _ c: Double) -> Fix { t += 1; var g = go(x, y, t, 12); g.course = c; return g }
+                for k in 1...41 { e.update(f(0, Double(k) * 12, 0)) }
+                for k in 1...30 { let g = f(Double(k) * -12, 500, 270); i = e.update(g); if i.offRoute, after < 0, let at = M.joined(g) { after = k; e.replace(route: M, at: at) } }
+                crossing = M.joined(f(-900, 500, 0)) != nil
+                ok("takes the other way: changes to it at once", after > 0 && after <= 8 && i.stretch == 1 && !i.offRoute && abs(e.progress - 860) < 40 && !crossing, "(after \(after) s, \(Int(e.progress)) of 860 m)") }
             ok("stuck in line 100 m back isn't \"Now\", the corner is", early && !waiting && yellow && i.here, "(\(early) \(waiting) \(yellow) \(i.here))") }
         for (stop, most) in [(10.0, 10), (15.0, 2), (20.0, 0)] { var flips = 0
             for seed in 1...200 { var dice = Dice(seed), y = 0.0, t = 0, flip = false; let e = TurnEngine(route: L)

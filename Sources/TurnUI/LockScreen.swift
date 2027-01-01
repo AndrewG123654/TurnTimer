@@ -7,11 +7,11 @@ import WidgetKit
 /// The countdown on the lock screen and in the Dynamic Island, for phones or moments where the floating sign can't show.
 public struct TripActivity: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
-        public var instruction: String, seconds, meters: Double, stale, offRoute, arrived, guessed, act, here: Bool, then: String?, note: TurnInfo.Note?
-        init(_ t: TurnInfo) { instruction = t.instruction; seconds = t.seconds; meters = t.meters; stale = t.stale; offRoute = t.offRoute; arrived = t.arrived; guessed = t.guessed; act = t.act; here = t.here; then = t.then; note = t.note }
-        func info(old: Bool) -> TurnInfo { var t = TurnInfo(instruction: instruction, seconds: seconds, meters: meters, stale: stale || old, offRoute: offRoute, arrived: arrived); t.guessed = guessed; t.act = act; t.here = here; t.then = then; t.note = note; return t }
+        public var instruction: String, seconds, meters: Double, stale, offRoute, arrived, guessed, act, here, held: Bool, then: String?, note: TurnInfo.Note?
+        init(_ t: TurnInfo) { instruction = t.instruction; seconds = t.seconds; meters = t.meters; stale = t.stale; offRoute = t.offRoute; arrived = t.arrived; guessed = t.guessed; act = t.act; here = t.here; held = t.held; then = t.then; note = t.note }
+        func info(old: Bool) -> TurnInfo { var t = TurnInfo(instruction: instruction, seconds: seconds, meters: meters, stale: stale || old, offRoute: offRoute, arrived: arrived); t.guessed = guessed; t.act = act; t.here = here; t.held = held; t.then = then; t.note = note; return t }
         /// What a person would read. The phone is only told when this changes.
-        var words: String { [instruction, Words.time(seconds), Words.distance(meters), "\(stale)\(offRoute)\(arrived)\(guessed)\(act)\(here)\(note?.rawValue ?? "")"].joined(separator: "|") }
+        var words: String { [instruction, Words.time(seconds), Words.distance(meters), "\(stale)\(offRoute)\(arrived)\(guessed)\(act)\(here)\(held)\(note?.rawValue ?? "")"].joined(separator: "|") }
     }
     public var place: String
 }
