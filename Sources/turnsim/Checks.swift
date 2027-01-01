@@ -184,6 +184,13 @@ enum Checks {
         let e10 = TurnEngine(route: r), trip = Drive(r, me, seed: 3).fixes; var jumps = 0, was = 0.0, finish = 0.0
         for f in trip { let i = e10.update(f); if was > 0, i.arriveAt != was { jumps += 1 }; was = i.arriveAt; finish = f.time }
         ok("arrival time holds still and ends up right", jumps < trip.count / 60 && abs(was - finish) < 90, "(changed \(jumps) times in \(trip.count / 60) minutes)")
+        // A drive written down and run again must give the same countdown.
+        var log = TripLog(at: 0, learner: Learner()), heard: [(t: Double, left: Double, stretch: Int)] = [], truth60: [Double] = []; log.add(route: r, at: 0); let e12 = TurnEngine(route: r)
+        for f in trip { let i = e12.update(f); log.add(f)
+            if let l = heard.last, i.stretch == l.stretch + 1 || i.arrived, let x = heard.last(where: { f.time - $0.t >= 60 }), x.stretch == l.stretch { truth60.append(x.left - (f.time - x.t)) }
+            if i.arrived { break }; if !i.offRoute { heard.append((f.time, i.seconds, i.stretch)) } }
+        let again = (try? JSONDecoder().decode(TripLog.self, from: JSONEncoder().encode(log)))?.replay().filter { $0.left == 60 }.map(\.by) ?? []
+        ok("a saved drive replays the same countdown", !again.isEmpty && again.count == truth60.count && zip(again, truth60).allSatisfy { abs($0 - $1) < 0.5 }, "(\(again.count) turns, \(truth60.count) live, usual miss \(Int(log.usualMiss() ?? -1)) s)")
         let quiet = r.stretches.filter { $0.seconds >= 330 }.count
         ok("long quiet stretches are announced once each", calm >= quiet && calm <= quiet + 1, "(\(calm) said, \(quiet) long stretches)")
         ok("a damaged saved route is refused, not a crash", (try? JSONDecoder().decode(Route.self, from: Data(#"{"name":"x","line":[],"stretches":[],"along":[],"ends":[]}"#.utf8))) == nil)

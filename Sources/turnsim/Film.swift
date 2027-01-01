@@ -102,7 +102,7 @@ import TurnUI
         }
         let places = [StartScreen.Place(name: "Rose Bowl Stadium", address: "1001 Rose Bowl Dr, Pasadena", meters: 24_300), .init(name: "Rose Bowl Aquatics Center", address: "360 N Arroyo Blvd, Pasadena", meters: 24_900), .init(name: "Rosewood Cafe", address: "5000 Melrose Ave, Los Angeles", meters: 5_200)]
         for (name, dark, words, list, size) in [("start", false, "", [], DynamicTypeSize.large), ("recent", false, "", places, .large), ("found", true, "rose bowl", places, .large), ("largest", false, "rose bowl", places, .accessibility5)] {
-            try window(StartScreen(words: .constant(words), places: list, recent: words.isEmpty, busy: false, looking: false, problem: nil, find: {}, cancel: {}, demo: {}, go: { _ in })
+            try window(StartScreen(words: .constant(words), places: list, recent: words.isEmpty, busy: false, looking: false, problem: nil, last: name == "recent" ? LastDrive(miss: 14, file: out) : nil, find: {}, cancel: {}, demo: {}, go: { _ in })
                 .padding(.top, safeTop).padding(.bottom, safeBottom).frame(width: phone.width, height: phone.height).background(Color.black).environment(\.colorScheme, dark ? .dark : .light).environment(\.dynamicTypeSize, size), dark: dark, out.appending(path: "\(name)\(phone.height < 700 ? "-small" : "").jpg"))
         }
     }

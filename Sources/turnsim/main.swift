@@ -14,6 +14,11 @@ case "fetch":
         do { try await Fetch.all(to: dir); exit(0) } catch { print("Apple said no:", error); exit(1) }
     }
     RunLoop.main.run(until: Date().addingTimeInterval(110)); print("timed out"); exit(1)
+case "replay": // turnsim replay <drive files>: real drives from the phone, with our timing and with Apple's own
+    var ours: [TripLog.Miss] = [], apples: [TripLog.Miss] = []
+    for f in CommandLine.arguments.dropFirst(2) { let l = try JSONDecoder().decode(TripLog.self, from: Data(contentsOf: URL(fileURLWithPath: f))); ours += l.replay(); apples += l.replay(adaptive: false) }
+    for m in TripLog.marks { func s(_ a: [TripLog.Miss]) -> String { let b = a.filter { $0.left == m }.map(\.by), n = Double(max(1, b.count)); return String(format: "%3.0f s off (%+.0f)", b.map(abs).reduce(0, +) / n, b.reduce(0, +) / n) }
+        print("\(m) s before the turn, \(ours.filter { $0.left == m }.count) turns: ours \(s(ours)), Apple's \(s(apples))") }
 case "check": Checks.run(load())
 case "hard": Hard.run(load(), Array(CommandLine.arguments.dropFirst(2)))   // turnsim hard [seeds from] [seeds to]
 case "commute": Hard.commute(load(), Array(CommandLine.arguments.dropFirst(2)))   // turnsim commute [seeds from] [seeds to]

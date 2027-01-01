@@ -10,6 +10,7 @@ public struct RootScreen: View {
     @State private var search: Task<Void, Never>?
     @State private var searched = ""   // `searched`: the words the results are for
     @State private var recent = Recent.all
+    @State private var last: LastDrive?
     let demo: Bool
     public init(demo: Bool = false) { self.demo = demo }
 
@@ -28,6 +29,7 @@ public struct RootScreen: View {
                 guard words.count > 2, words != searched, !drive.busy, drive.engine == nil else { return }
                 try? await Task.sleep(for: .milliseconds(450)); if !Task.isCancelled, !drive.busy, drive.engine == nil { find() }
             }
+            .task(id: drive.engine == nil) { if drive.engine == nil { try? await Task.sleep(for: .seconds(1)); last = await Drives.last() } }   // a second, so the drive that just ended is saved
             .onAppear { if demo { drive.showDemo() } else { drive.askLocation() } }
     }
 
@@ -43,7 +45,7 @@ public struct RootScreen: View {
         words.isEmpty ? recent : places.filter { p in searched == words || [p.name, p.placemark.title].contains { $0?.localizedCaseInsensitiveContains(words) == true } }.map { Recent(name: $0.name ?? "Place", address: address($0.placemark), point: Point($0.placemark.coordinate.latitude, $0.placemark.coordinate.longitude)) }
     }
     private var start: some View {
-        StartScreen(words: $words, places: shown.map { p in .init(name: p.name, address: p.address, meters: me?.meters(to: p.point)) }, recent: words.isEmpty, busy: drive.busy, looking: looking, problem: drive.problem, find: find, cancel: { drive.stop() }, demo: { drive.showDemo() }) { n in
+        StartScreen(words: $words, places: shown.map { p in .init(name: p.name, address: p.address, meters: me?.meters(to: p.point)) }, recent: words.isEmpty, busy: drive.busy, looking: looking, problem: drive.problem, last: last, find: find, cancel: { drive.stop() }, demo: { drive.showDemo() }) { n in
             let p = shown[n]; forget(); recent = Recent.keep(p); drive.go(to: p.name, p.point)
         }
     }

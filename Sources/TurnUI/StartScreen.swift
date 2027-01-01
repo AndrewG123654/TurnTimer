@@ -5,10 +5,10 @@ import TurnCore
 public struct StartScreen: View {
     public struct Place { let name, address: String, meters: Double?; public init(name: String, address: String, meters: Double?) { self.name = name; self.address = address; self.meters = meters } }
     @Binding var words: String
-    let places: [Place], recent, busy, looking: Bool, problem: String?, find, cancel, demo: () -> Void, go: (Int) -> Void
+    let places: [Place], recent, busy, looking: Bool, problem: String?, last: LastDrive?, find, cancel, demo: () -> Void, go: (Int) -> Void
     @Environment(\.dynamicTypeSize) private var size
-    public init(words: Binding<String>, places: [Place], recent: Bool, busy: Bool, looking: Bool, problem: String?, find: @escaping () -> Void, cancel: @escaping () -> Void, demo: @escaping () -> Void, go: @escaping (Int) -> Void) {
-        _words = words; self.places = places; self.recent = recent; self.busy = busy; self.looking = looking; self.problem = problem; self.find = find; self.cancel = cancel; self.demo = demo; self.go = go
+    public init(words: Binding<String>, places: [Place], recent: Bool, busy: Bool, looking: Bool, problem: String?, last: LastDrive? = nil, find: @escaping () -> Void, cancel: @escaping () -> Void, demo: @escaping () -> Void, go: @escaping (Int) -> Void) {
+        _words = words; self.places = places; self.recent = recent; self.busy = busy; self.looking = looking; self.problem = problem; self.last = last; self.find = find; self.cancel = cancel; self.demo = demo; self.go = go
     }
     /// Follows Apple's own steps for body text; headings grow less, as Apple's do.
     private func type(_ points: Double) -> Font {
@@ -43,6 +43,12 @@ public struct StartScreen: View {
 
     private var foot: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let last {
+                HStack(spacing: 12) {
+                    Text("Last drive: usually \(Int(last.miss.rounded())) sec off").font(type(20)).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 0)
+                    ShareLink(item: last.file) { Text("Share").font(type(20)).underline().frame(minWidth: 60, minHeight: 48, alignment: .trailing).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Share last drive").accessibilityHint("The file shows where you drove")
+                }
+            }
             Text("Follow road signs over this app.").font(type(17)).foregroundStyle(Look.quiet)
             Button(action: demo) { Text("Watch a practice drive").font(type(20)).padding(big ? 16 : 0).frame(maxWidth: .infinity, minHeight: 56).overlay { RoundedRectangle(cornerRadius: 8).stroke(Look.quiet, lineWidth: 2) }.contentShape(.rect) }
                 .buttonStyle(.plain).disabled(busy)

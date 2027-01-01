@@ -53,7 +53,7 @@ enum Testing {
     }
     let gps = CLLocationManager(), voice = AVSpeechSynthesizer()
     private var goal: (name: String, point: Point)?, clock: Timer?, times: Task<Void, Never>?, pretend: Task<Void, Never>?, giveUp: Task<Void, Never>?
-    private var lastSearch = Date.distantPast, waiting = false, asked = 0, splits: [Double] = [], failed = false, resting: (at: Point, since: Double)?, arrivedAt: Double?   // `asked` numbers each search, so late answers to old ones are ignored
+    private var lastSearch = Date.distantPast, waiting = false, asked = 0, splits: [Double] = [], log: TripLog?, failed = false, resting: (at: Point, since: Double)?, arrivedAt: Double?   // `asked` numbers each search, so late answers to old ones are ignored
 
     public override init() {
         super.init()
@@ -97,7 +97,7 @@ enum Testing {
 
     public func stop() {
         save(); gps.stopUpdatingLocation(); clock?.invalidate(); times?.cancel(); giveUp?.cancel(); pretend?.cancel(); pretend = nil; voice.stopSpeaking(at: .immediate)
-        asked += 1; engine = nil; info = nil; goal = nil; choices = []; float.on = false; waiting = false; busy = false
+        asked += 1; engine = nil; info = nil; log = nil; goal = nil; choices = []; float.on = false; waiting = false; busy = false
         splits = []; failed = false; resting = nil; arrivedAt = nil; course = nil; cantFloat = nil
         rest()
         #if os(iOS)
@@ -135,7 +135,7 @@ enum Testing {
         here = f.point; if f.course >= 0, f.speed > 2 { course = f.course }
         if waiting { waiting = false; search(from: f.point) }
         guard let e = engine else { return }
-        let wasDone = e.info(now: f.time).arrived, was = e.info(now: f.time), i = e.update(f); spread(i, f.time)
+        let wasDone = e.info(now: f.time).arrived, was = e.info(now: f.time), i = e.update(f); spread(i, f.time); if !wasDone { log?.add(f) }
         let quietly = partner != .none && pretend == nil           // the other app is doing the talking
         if let s = i.say, !quietly { say(s) }
         if i.arrived, !wasDone { if !quietly { say("You have arrived") }; save(); gps.stopUpdatingLocation(); rest() }
@@ -183,7 +183,8 @@ enum Testing {
     private func begin(_ r: Route, again: Bool = false) {
         Testing.route(r, again: again)
         float.on = true
-        if let e = engine { e.replace(route: r) } else { engine = TurnEngine(route: r, learner: Self.saved()) }
+        if let e = engine { e.replace(route: r) } else { let l = Self.saved(); engine = TurnEngine(route: r, learner: l); log = pretend == nil ? TripLog(at: now, learner: l) : nil }
+        log?.add(route: r, at: now)
         #if os(iOS)
         Phone.awake(true)
         #endif
@@ -219,7 +220,8 @@ enum Testing {
         // On long stretches, also time just the next two minutes, so a jam far ahead isn't spread over the road here.
         let split = e.nearPoint, soon: Double? = if let split { try? await AppleRoute.time(r, from: at, to: split) } else { nil }
         guard !Task.isCancelled, e.info(now: now).stretch == i.stretch else { return }
-        e.refreshCurrent(from: at, seconds: t, near: split.flatMap { s in soon.map { (s, $0) } })
+        let near = split.flatMap { s in soon.map { (to: s, seconds: $0) } }
+        e.refreshCurrent(from: at, seconds: t, near: near); log?.add(from: at, seconds: t, near: near, now: now)
     }
     /// Ends a trip nobody ended, so the phone's battery doesn't pay for it.
     private func wrapUp(_ i: TurnInfo) {
@@ -232,7 +234,7 @@ enum Testing {
     }
     private func freshen(_ r: Route, _ i: Int) async -> Bool {
         guard let e = engine, !Task.isCancelled else { return false }
-        if i >= (info?.stretch ?? 0), let t = try? await AppleRoute.time(r, i), !Task.isCancelled { e.refresh(i, seconds: t) }
+        if i >= (info?.stretch ?? 0), let t = try? await AppleRoute.time(r, i), !Task.isCancelled { e.refresh(i, seconds: t); log?.add(stretch: i, seconds: t, at: now) }
         try? await Task.sleep(for: .milliseconds(300))
         return !Task.isCancelled
     }
@@ -250,6 +252,7 @@ enum Testing {
     private func save() {
         guard pretend == nil, let e = engine, let d = try? JSONEncoder().encode(e.learner) else { return }
         UserDefaults.standard.set(d, forKey: "learner")
+        if let log, log.steps.count > 120 { Drives.write(log) }
     }
 
     /// Lets you see it work without driving: real Apple route, pretend car, 8 times speed. Learns nothing.
