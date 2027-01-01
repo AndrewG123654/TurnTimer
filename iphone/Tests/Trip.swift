@@ -6,11 +6,19 @@ final class Trip: XCTestCase {
     private func shot(_ name: String) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/tt-shots/\(name).png")) }
     private func rest(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
 
-    /// What the floating sign holds, in the app and then floating.
+    /// What the floating sign holds, in the app and then floating, in each size. Then the size menu.
     func testFloat() {
-        let app = XCUIApplication(); app.launchArguments = ["--demo", "--show-float"]; app.launch()
-        rest(14); shot("f1-in-app"); XCUIDevice.shared.press(.home); rest(5); shot("f2-floating"); rest(8); shot("f3-floating-later")
-        app.activate(); rest(4); shot("f4-back"); app.terminate()
+        let app = XCUIApplication()
+        for size in ["small", "big"] {
+            app.launchArguments = ["--demo", "--show-float", "-sign", size]; app.launch()
+            rest(12); shot("f1-\(size)-in-app"); XCUIDevice.shared.press(.home); rest(5); shot("f2-\(size)-floating")
+            app.activate(); rest(3); shot("f3-\(size)-back"); app.terminate()
+        }
+        app.launchArguments = ["--demo"]; app.launch(); rest(10)
+        let menu = app.buttons["Sign size"]; XCTAssert(menu.waitForExistence(timeout: 10)); menu.tap(); rest(2); shot("f4-menu")
+        let top = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Top'")).firstMatch
+        if top.exists { top.tap(); rest(2); XCUIDevice.shared.press(.home); rest(12); shot("f5-top"); rest(10); shot("f6-top-later") }
+        app.terminate()
     }
 
     func testTrip() {
@@ -24,7 +32,7 @@ final class Trip: XCTestCase {
         let place = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Coliseum'")).firstMatch
         let found = place.waitForExistence(timeout: 30); shot("01-found"); XCTAssert(found); place.tap()
         let maps = app.buttons["Apple Maps"], ready = maps.waitForExistence(timeout: 40)
-        shot("02-routes"); XCTAssert(ready); maps.tap(); rest(1)
+        shot("02-routes"); XCTAssert(ready); maps.tap(); let top = app.buttons["Top"]; if top.exists { top.tap() }; rest(1); shot("02-routes-picked")
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'min' AND label CONTAINS 'mi'")).firstMatch.tap()
         rest(6); let stay = app.alerts.buttons["Stay here"]; shot("03-maps-open"); if stay.exists { stay.tap() }; rest(10); shot("04-maps-later")
         XCUIDevice.shared.press(.home); rest(4); shot("05-home")

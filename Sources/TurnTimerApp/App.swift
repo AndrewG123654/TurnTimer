@@ -5,6 +5,7 @@ import TurnUI
     #if os(iOS)
     init() {
         Phone.awake = { UIApplication.shared.isIdleTimerDisabled = $0 }
+        Phone.island = { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first?.safeAreaInsets.top }.max() ?? 0 > 50 }
         Phone.open = { u, done in UIApplication.shared.open(u, options: [:], completionHandler: done) }
     }
     #endif

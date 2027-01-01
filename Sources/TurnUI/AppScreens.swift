@@ -20,13 +20,13 @@ public struct RootScreen: View {
     public var body: some View {
         Group {
             if let e = drive.engine, let i = drive.info { driving(e, i) }
-            else if !drive.choices.isEmpty { RouteScreen(place: drive.choices[0].name, routes: drive.choices, partner: $drive.partner, back: { drive.stop() }) { drive.choose($0) } }
+            else if !drive.choices.isEmpty { RouteScreen(place: drive.choices[0].name, routes: drive.choices, partner: $drive.partner, sign: $drive.sign, back: { drive.stop() }) { drive.choose($0) } }
             else { start }
         }
             .alert(drive.wontOpen ? "Open \(drive.partner.rawValue)?" : "The sign can\u{2019}t float right now", isPresented: Binding(get: { drive.cantFloat != nil }, set: { if !$0 { drive.cantFloat = nil } }), presenting: drive.cantFloat) { u in
                 Button("Stay here", role: .cancel) {}
                 Button("Open \(drive.partner.rawValue)") { Phone.open(u) { _ in } }
-            } message: { _ in Text(drive.wontOpen ? "The sign will float on top of it." : "Stay here for the countdown, or open \(drive.partner.rawValue) and check the lock screen for it.") }
+            } message: { _ in Text(drive.wontOpen ? "The countdown will stay on top." : "Stay here for the countdown, or open \(drive.partner.rawValue) and check the lock screen for it.") }
             .onChange(of: phase) { if phase == .background { left = true } else if phase == .active, left { left = false; drive.float.land() } }
             .onChange(of: scheme, initial: true) { if phase != .background { drive.float.dark = scheme == .dark } }
             .onChange(of: words) { forget() }
@@ -39,7 +39,7 @@ public struct RootScreen: View {
     }
 
     private func driving(_ e: TurnEngine, _ i: TurnInfo) -> some View {
-        TurnScreen(t: i, place: e.route.name, arrival: Date(timeIntervalSinceReferenceDate: i.arriveAt), muted: drive.quietly ? nil : $drive.muted, end: { drive.stop() }) {
+        TurnScreen(t: i, place: e.route.name, arrival: Date(timeIntervalSinceReferenceDate: i.arriveAt), muted: drive.quietly ? nil : $drive.muted, sign: $drive.sign, end: { drive.stop() }) {
             LiveMap(route: e.route, t: i, here: drive.here ?? e.route.line[0], progress: e.progress, course: drive.course)
         }.background(alignment: .top) { if !Testing.showFloat { floatSource } }.overlay(alignment: .top) { if Testing.showFloat { floatSource } }
     }

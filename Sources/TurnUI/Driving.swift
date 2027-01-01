@@ -6,7 +6,7 @@ import TurnCore
 
 /// Things only the app itself may ask of the phone. The lock screen countdown shares this code and isn't allowed to.
 @MainActor public enum Phone {
-    public static var awake: (Bool) -> Void = { _ in }, open: (URL, @escaping (Bool) -> Void) -> Void = { _, _ in }
+    public static var awake: (Bool) -> Void = { _ in }, island: () -> Bool = { false }, open: (URL, @escaping (Bool) -> Void) -> Void = { _, _ in }
 }
 
 /// Notes for the robot tester (iphone/Tests). Does nothing on a real phone.
@@ -50,6 +50,16 @@ enum Testing {
     /// Another maps app is giving the directions, so our voice stays out of it.
     public var quietly: Bool { partner != .none && pretend == nil }
     public let float = FloatWindow()
+    /// How the countdown shows over other apps. Kept between trips.
+    @Published public var sign = SignSize(rawValue: UserDefaults.standard.string(forKey: "sign") ?? "") ?? .small { didSet { UserDefaults.standard.set(sign.rawValue, forKey: "sign"); fit() } }
+    private func fit() {
+        #if os(iOS)
+        float.sign = sign == .top && !(lock.on && Phone.island()) ? .small : sign      // turned off in Settings, or no place for it: float instead
+        #else
+        float.sign = sign
+        #endif
+        if let i = info { float.show(i, now: now) }
+    }
     #if os(iOS)
     private let lock = LockScreen()
     #endif
@@ -65,15 +75,18 @@ enum Testing {
     }
     let gps = CLLocationManager(), voice = AVSpeechSynthesizer()
     private var goal: (name: String, point: Point)?, clock: Timer?, times: Task<Void, Never>?, pretend: Task<Void, Never>?, giveUp: Task<Void, Never>?
+    private var onCall = false                                     // a call pauses the floating sign; that isn't a tap on its button
     private var lastSearch = Date.distantPast, waiting = false, asked = 0, splits: [Double] = [], log: TripLog?, failed = false, resting: (at: Point, since: Double)?, arrivedAt: Double?   // `asked` numbers each search, so late answers to old ones are ignored
 
     public override init() {
         super.init()
         gps.delegate = self; gps.desiredAccuracy = kCLLocationAccuracyBestForNavigation; gps.activityType = .automotiveNavigation; voice.delegate = self
+        float.change = { [weak self] in guard let self, !self.onCall else { return }; self.sign = self.sign == .big ? .small : .big }
         #if os(iOS)
         // After a phone call the floating sign needs its sound session back.
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
-            guard (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue else { return }
+            let over = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue
+            MainActor.assumeIsolated { self?.onCall = !over }; guard over else { return }
             MainActor.assumeIsolated { if self?.float.on == true { FloatWindow.sound() } }
         }
         gps.pausesLocationUpdatesAutomatically = false            // a pause could end the drive until the app is reopened
@@ -134,6 +147,7 @@ enum Testing {
     }
 
     public func locationManager(_ m: CLLocationManager, didUpdateLocations all: [CLLocation]) {
+        guard pretend == nil else { return }                       // the practice drive only uses GPS to stay awake in the background
         for l in all where l.horizontalAccuracy >= 0 && abs(l.timestamp.timeIntervalSinceNow) < 10 {
             take(Fix(time: l.timestamp.timeIntervalSinceReferenceDate, point: Point(l.coordinate.latitude, l.coordinate.longitude), accuracy: l.horizontalAccuracy, speed: l.speed, course: l.course))
         }
@@ -185,6 +199,7 @@ enum Testing {
         let r = choices[n]; choices = []; gps.startUpdatingLocation(); begin(r); if let i = info { spread(i, now) }
         guard let u = partner.link(to: g.point) else { return }
         #if os(iOS)
+        if float.sign == .top { leave(u, tries: 2); return }
         Task {
             let up = await float.ready(); guard engine != nil else { return }
             if up { leave(u, tries: 2) } else { wontOpen = false; cantFloat = u }        // only leave if the sign will really float
@@ -213,15 +228,17 @@ enum Testing {
         #if os(iOS)
         lock.start(r.name, info!)
         #endif
+        fit()
         clock?.invalidate()
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { guard let self, let e = self.engine, self.pretend == nil else { return }; let i = e.info(now: self.now); self.spread(i, self.now); self.wrapUp(i) }   // fades if GPS stops
         }
-        // Real traffic times. First the next 20 stretches, then for the whole drive: the turn we're heading to every
-        // minute, and the few after it every 3 minutes.
+        // Real traffic times. First the next 20 stretches, then for the whole drive: the turn we're heading to and
+        // the arrival time every minute, and the few turns after it every 3 minutes.
         times?.cancel()
         times = Task { [weak self] in
             await self?.timeThisTurn(r)                             // the one that matters now; until it's in, the sign shows only miles
+            if !again, let e = self?.engine { let at = e.progress; if let whole = try? await AppleRoute.time(r, from: at, to: r.length), !Task.isCancelled { e.refreshTrip(seconds: whole, from: at) } }
             for i in 0..<min(r.stretches.count, again ? 4 : 20) { guard await self?.freshen(r, i) == true else { return } }
             var minute = 0
             while !Task.isCancelled {
@@ -229,7 +246,7 @@ enum Testing {
                 try? await Task.sleep(for: .seconds(soon ? 20 : 60)); if !soon { minute += 1 }
                 guard let self, !Task.isCancelled, let i = self.info, !i.arrived else { return }
                 await self.timeThisTurn(r); if soon { continue }
-                if minute % 3 == 0, let e = self.engine { let at = e.progress; if let whole = try? await AppleRoute.time(r, from: at, to: r.length), !Task.isCancelled, !(self.info?.offRoute ?? true) { e.refreshTrip(seconds: whole, from: at) } }
+                if let e = self.engine { let at = e.progress; if let whole = try? await AppleRoute.time(r, from: at, to: r.length), !Task.isCancelled, !(self.info?.offRoute ?? true) { e.refreshTrip(seconds: whole, from: at) } }
                 if minute % 3 == 0 { for j in (i.stretch + 1)..<max(i.stretch + 1, min(r.stretches.count, i.stretch + 5)) { guard await self.freshen(r, j) else { return } } }
             }
         }
@@ -293,7 +310,7 @@ enum Testing {
         pretend = Task {
             do {
                 let r = try await AppleRoute.find("USC", Point(34.0720, -118.3577), Point(34.0224, -118.2851))
-                try Task.checkCancellation(); busy = false; begin(r)
+                try Task.checkCancellation(); busy = false; begin(r); if allowed { gps.startUpdatingLocation() }
                 var t = now
                 for (i, s) in r.stretches.enumerated() {
                     let a = r.start(of: i), n = max(1, Int(s.seconds))

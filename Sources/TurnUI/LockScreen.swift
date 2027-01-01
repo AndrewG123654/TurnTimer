@@ -19,6 +19,7 @@ public struct TripActivity: ActivityAttributes {
 /// Starts, updates and ends that countdown.
 @MainActor final class LockScreen {
     private var trip: Activity<TripActivity>?, shown = "", sent = 0.0
+    var on: Bool { trip != nil }
     func start(_ place: String, _ t: TurnInfo) {
         guard trip == nil, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         for old in Activity<TripActivity>.activities { Task { await old.end(nil, dismissalPolicy: .immediate) } }     // left over if the app was closed mid-drive
