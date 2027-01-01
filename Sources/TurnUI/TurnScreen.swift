@@ -210,7 +210,7 @@ public struct FloatCard: View {
     /// Arrow and time. Nothing else.
     private var short: some View {
         let low = size.height < 100, arrow = low ? 36.0 : 78, tall = low ? 50.0 : 104
-        return HStack(spacing: 6) { Arrow(move.kind, height: arrow); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(low ? 30 : 40)).fixedSize() } else { number(tall, room: size.width - arrow - 34) } }.lineLimit(1).padding(.horizontal, 10)
+        return HStack(spacing: 6) { Arrow(move.kind, height: arrow); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(low ? 30 : 40)).fixedSize() } else { number(tall, room: size.width - arrow - 34) } }.lineLimit(1).padding(.horizontal, 10).frame(height: size.height - 8)     // or tall letters push the sign out of its window
     }
     private func number(_ tall: Double = 82, room: Double = 160) -> some View {
         // Sizes are worked out, not left to shrink, so the number and its unit stay in proportion.
