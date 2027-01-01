@@ -37,7 +37,7 @@ public struct RootScreen: View {
     }
 
     private func driving(_ e: TurnEngine, _ i: TurnInfo) -> some View {
-        TurnScreen(t: i, place: e.route.name, arrival: Date(timeIntervalSinceReferenceDate: i.arriveAt), end: { drive.stop() }) {
+        TurnScreen(t: i, place: e.route.name, arrival: Date(timeIntervalSinceReferenceDate: i.arriveAt), muted: drive.quietly ? nil : $drive.muted, end: { drive.stop() }) {
             LiveMap(route: e.route, t: i, here: drive.here ?? e.route.line[0], progress: e.progress, course: drive.course)
         }.background(alignment: .top) { if !Testing.showFloat { floatSource } }.overlay(alignment: .top) { if Testing.showFloat { floatSource } }
     }

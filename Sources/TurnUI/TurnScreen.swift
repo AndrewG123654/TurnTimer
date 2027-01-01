@@ -30,8 +30,8 @@ struct Plate<C: View>: View {
 
 /// The driving screen: what's next and how long, on a sign; then the road. `map` is Apple's live map in the app and pictures of it in the video.
 public struct TurnScreen<M: View>: View {
-    let t: TurnInfo, place: String, arrival: Date, end: () -> Void, map: M
-    public init(t: TurnInfo, place: String, arrival: Date, end: @escaping () -> Void = {}, @ViewBuilder map: () -> M) { self.t = t; self.place = place; self.arrival = arrival; self.end = end; self.map = map() }
+    let t: TurnInfo, place: String, arrival: Date, end: () -> Void, muted: Binding<Bool>?, map: M   // `muted` is nil when another maps app does the talking
+    public init(t: TurnInfo, place: String, arrival: Date, muted: Binding<Bool>? = nil, end: @escaping () -> Void = {}, @ViewBuilder map: () -> M) { self.t = t; self.place = place; self.arrival = arrival; self.end = end; self.muted = muted; self.map = map() }
 
     public static var topHeight: Double { 286 }
     public static var bottomHeight: Double { 76 }
@@ -81,11 +81,16 @@ public struct TurnScreen<M: View>: View {
                     Text(t.offRoute || t.note != nil ? "Arrival time" : "Arrive \(t.stale ? "about " : "")\(arrival.formatted(date: .omitted, time: .shortened))").font(Look.din(27))
                     Text(t.offRoute || t.note != nil ? "--" : t.total < 10 ? "now" : "in \(Words.time(t.total))").font(Look.din(21)).foregroundStyle(Look.quiet)
                 }.lineLimit(1).minimumScaleFactor(0.8).accessibilityElement(children: .combine)
-                Spacer(minLength: 12); button("End").accessibilityLabel("End trip")
+                Spacer(minLength: 8)
+                if let muted {
+                    Button { muted.wrappedValue.toggle() } label: { Image(systemName: muted.wrappedValue ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 25)).frame(width: 64, height: 64).contentShape(.rect) }
+                        .buttonStyle(.plain).accessibilityLabel(muted.wrappedValue ? "Turn voice on" : "Turn voice off")
+                }
+                button("End").accessibilityLabel("End trip")
             }
         }
     }
-    private func button(_ word: String) -> some View { Button(action: end) { Text(word).font(Look.din(28)).frame(width: 110, height: 64).contentShape(.rect) }.buttonStyle(.plain) }
+    private func button(_ word: String) -> some View { Button(action: end) { Text(word).font(Look.din(28)).frame(width: 84, height: 64).contentShape(.rect) }.buttonStyle(.plain) }
 }
 
 /// Giant minutes on the left, miles on the right. Long trips ("1:12 hr") shrink just enough to fit.

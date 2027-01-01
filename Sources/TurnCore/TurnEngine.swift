@@ -38,7 +38,7 @@ public final class TurnEngine {
     public private(set) var learner: Learner
     public private(set) var progress = 0.0
     private var last: Fix?, matched: Double?, strays = 0, misses = 0, offRoute = false, arrived = false
-    private var enteredAt: Double?, clean = false, spoken: Set<String> = []
+    private var enteredAt: Double?, clean = false, spoken: Set<String> = [], warnedAt: Double?
     private var reach = 500.0                                    // how far ahead we could be since the last good match
     private var back: (point: Point, spots: [Double])?           // where we may have rejoined the route
     private var lostFor = 0.0                                    // longest GPS gap since the last good match
@@ -255,8 +255,15 @@ public final class TurnEngine {
         guard !arrived, !offRoute else { return nil }
         // Average time includes red lights, so also go by how fast you're moving right now.
         if (t.seconds <= 22 && !t.guessed) || (speed > 2 && t.meters / speed <= 12), spoken.insert("\(i)near").inserted {
-            spoken.insert("\(i)far")
-            return t.instruction + (t.then.map { ", then " + $0 } ?? "")
+            spoken.insert("\(i)far"); warnedAt = last?.time
+            // Say how far, or someone may take the street before it.
+            let lead = Move(t.instruction).kind == .arrive ? "" : Words.ahead(t.meters); if lead.isEmpty { spoken.insert("\(i)here") }
+            return (lead.isEmpty ? t.instruction : lead + t.instruction.lowercasedFirst) + (t.then.map { ", then " + Move($0).action.lowercasedFirst } ?? "")
+        }
+        // And once more at the turn itself, short, unless the last words have only just been said.
+        if spoken.contains("\(i)near"), t.meters < 35 || (speed > 2 && t.meters / speed <= 4), spoken.insert("\(i)here").inserted {
+            let m = Move(t.instruction)
+            return m.kind == .straight || m.kind == .arrive || (last?.time ?? 0) - (warnedAt ?? 0) < 6 ? nil : m.action
         }
         if t.guessed { return nil }                                 // no promises about time until Apple has timed this road
         if t.seconds <= 115, expected(i) >= 150, spoken.insert("\(i)far").inserted {

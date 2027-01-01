@@ -1,0 +1,32 @@
+import Foundation
+
+/// What the voice says, written the way a person would say it.
+extension Words {
+    /// "In 600 feet, ". Empty when the turn is right there.
+    static func ahead(_ m: Double) -> String {
+        let feet = m * 3.28084
+        switch feet {
+        case ..<250: return ""
+        case ..<1050: return "In \(Int((feet / 100).rounded()) * 100) feet, "
+        case ..<1900: return "In a quarter mile, "
+        case ..<3900: return "In half a mile, "
+        default: return "In a mile, "
+        }
+    }
+    /// "Turn right onto S La Brea Ave" -> "Turn right onto South La Brea Avenue". "I-105 E" -> "Interstate 1 oh 5 East".
+    public static func aloud(_ s: String) -> String {
+        var t = s
+        func swap(_ pattern: String, _ with: String) { t = t.replacingOccurrences(of: pattern, with: with, options: .regularExpression) }
+        for (k, v) in [("N", "North"), ("S", "South"), ("E", "East"), ("W", "West"), ("NE", "Northeast"), ("NW", "Northwest"), ("SE", "Southeast"), ("SW", "Southwest")] { swap(#"(?<=\s)"# + k + #"(?=\s+[A-Z0-9]|\s+(?:toward|then)\b|,|$)"#, v) }
+        // Highway numbers, said the way people say them: 405 is "4 oh 5", 110 is "1 10".
+        for (k, v) in [("I", "Interstate"), ("US", "U S"), ("CA|SR", "Highway")] {
+            swap(#"\b(?:"# + k + #")-(\d)0([1-9])\b"#, v + " $1 oh $2"); swap(#"\b(?:"# + k + #")-(\d)([1-9]\d)\b"#, v + " $1 $2"); swap(#"\b(?:"# + k + #")-(?=\d)"#, v + " ")
+        }
+        swap(#"\b([Ee]xit \d+)([A-Z])\b"#, "$1 $2")
+        // "St" ends a street's name but starts a saint's. "Dr" ends a drive's but starts a doctor's.
+        let end = #"(?=,|$|\s+(?:toward|then|and|North|South|East|West)\b)"#
+        swap(#"(?<=\S\s)St"# + end, "Street"); swap(#"\bSt\.?(?=\s+[A-Z])"#, "Saint"); swap(#"(?<=\S\s)Dr"# + end, "Drive"); swap(#"\bDr\.?(?=\s+[A-Z])"#, "Doctor")
+        for (k, v) in [("Ave", "Avenue"), ("Blvd", "Boulevard"), ("Rd", "Road"), ("Ln", "Lane"), ("Pl", "Place"), ("Ct", "Court"), ("Fwy", "Freeway"), ("Hwy", "Highway"), ("Pkwy", "Parkway"), ("Cir", "Circle"), ("Ter", "Terrace"), ("Sq", "Square"), ("Expy", "Expressway"), ("Jr", "Junior"), ("Mt", "Mount")] { swap(#"(?<=\s)"# + k + #"\b\.?"#, v) }
+        return t
+    }
+}

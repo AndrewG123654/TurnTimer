@@ -45,7 +45,7 @@ import TurnUI
         }.frame(width: mapSize.width, height: mapSize.height)
         // 5:42 PM by day's end or 9:12 PM at night, so the arrival time matches the light.
         let start = Calendar.current.date(bySettingHour: dark ? 21 : 13, minute: 12, second: 0, of: Date())!
-        let v = ImageRenderer(content: TurnScreen(t: s.t, place: r.name.components(separatedBy: " to ").last ?? r.name, arrival: start.addingTimeInterval(s.t.arriveAt)) { map }
+        let v = ImageRenderer(content: TurnScreen(t: s.t, place: r.name.components(separatedBy: " to ").last ?? r.name, arrival: start.addingTimeInterval(s.t.arriveAt), muted: .constant(false)) { map }
             .padding(.top, safeTop).padding(.bottom, safeBottom).frame(width: phone.width, height: phone.height)
             .overlay(alignment: .top) { HStack { Text(start.addingTimeInterval(s.clock).formatted(date: .omitted, time: .shortened).replacingOccurrences(of: " PM", with: "").replacingOccurrences(of: "\u{202F}PM", with: "")); Spacer(); Image(systemName: "battery.75percent") }.font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, phone.height < 700 ? 14 : 34).padding(.top, phone.height < 700 ? 1 : 18) }
             .background(Color.black).environment(\.colorScheme, dark ? .dark : .light))

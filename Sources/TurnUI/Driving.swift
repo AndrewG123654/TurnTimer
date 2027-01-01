@@ -45,6 +45,9 @@ enum Testing {
     @Published public var problem: String?
     @Published public private(set) var choices: [Route] = []       // ways to go, waiting for a tap
     @Published public var partner = Partner(rawValue: UserDefaults.standard.string(forKey: "partner") ?? "") ?? .none { didSet { UserDefaults.standard.set(partner.rawValue, forKey: "partner") } }
+    @Published public var muted = UserDefaults.standard.bool(forKey: "muted") { didSet { UserDefaults.standard.set(muted, forKey: "muted"); if muted { voice.stopSpeaking(at: .immediate) } } }
+    /// Another maps app is giving the directions, so our voice stays out of it.
+    public var quietly: Bool { partner != .none && pretend == nil }
     public let float = FloatWindow()
     #if os(iOS)
     private let lock = LockScreen()
@@ -144,7 +147,6 @@ enum Testing {
         if waiting { waiting = false; search(from: f.point) }
         guard let e = engine else { return }
         let wasDone = e.info(now: f.time).arrived, was = e.info(now: f.time), i = e.update(f); spread(i, f.time); if !wasDone { log?.add(f) }
-        let quietly = partner != .none && pretend == nil           // the other app is doing the talking
         if let s = i.say, !quietly { say(s) }
         if i.arrived, !wasDone { if !quietly { say("You have arrived") }; save(); gps.stopUpdatingLocation(); rest() }
         if i.stretch != was.stretch { save() }                     // so closing the app mid-drive loses nothing
@@ -248,11 +250,21 @@ enum Testing {
     }
 
     private var now: Double { Date().timeIntervalSinceReferenceDate }
+    /// The best American voice on the phone. People who downloaded a better one in Settings get it.
+    private static let speaker: AVSpeechSynthesisVoice? = {
+        let plain = AVSpeechSynthesisVoice(language: "en-US")
+        let better = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "en-US" && $0.quality != .default && $0.voiceTraits.isDisjoint(with: [.isNoveltyVoice, .isPersonalVoice]) }
+        return better.max { $0.quality.rawValue < $1.quality.rawValue } ?? plain
+    }()
     private func say(_ s: String) {
+        Testing.note("say\(muted ? " (muted)" : ""): \(Words.aloud(s))")
+        guard !muted else { return }
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
         #endif
-        voice.speak(AVSpeechUtterance(string: s))
+        let u = AVSpeechUtterance(string: Words.aloud(s)); u.voice = Self.speaker
+        if voice.isSpeaking { voice.stopSpeaking(at: .word) }     // late directions are worse than none
+        voice.speak(u)
     }
     private static func saved() -> Learner {
         UserDefaults.standard.data(forKey: "learner").flatMap { try? JSONDecoder().decode(Learner.self, from: $0) } ?? Learner()

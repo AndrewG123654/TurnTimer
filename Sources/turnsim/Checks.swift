@@ -137,7 +137,7 @@ enum Checks {
            String(format: "(normal %.3f, parked first %.3f, gas stop %.3f)", habit(wait: 0, midStop: 0), habit(wait: 300, midStop: 0), habit(wait: 0, midStop: 400)))
         let slow = Route(name: "slow", line: [P(0, 0), P(0, 600), P(600, 600)], stretches: [Stretch(instruction: "Turn right", meters: 600, seconds: 300, kind: .street), Stretch(instruction: "Arrive", meters: 600, seconds: 60, kind: .street)])
         let e6 = TurnEngine(route: slow); var warned = 0.0
-        for k in 1...50 { let i = e6.update(go(0, Double(k) * 13, k, 13)); if let s = i.say, s.hasPrefix("Turn"), warned == 0 { warned = i.meters / 13 } }
+        for k in 1...50 { let i = e6.update(go(0, Double(k) * 13, k, 13)); if let s = i.say, s.hasPrefix("Turn") || s.hasPrefix("In "), !s.contains("minute"), warned == 0 { warned = i.meters / 13 } }
         ok("warns in time on a slow street taken fast", warned >= 9, String(format: "(%.0f s before the turn)", warned))
         // Round 2 of the outside review: a jam that forms on the stretch being driven.
         func jam(_ told: Bool, at when: Int = 200) -> (shown: Double, ratio: Double) { let e = TurnEngine(route: S); var t = 0, y = 0.0, shown = 0.0
@@ -191,6 +191,15 @@ enum Checks {
             if i.arrived { break }; if !i.offRoute { heard.append((f.time, i.seconds, i.stretch)) } }
         let again = (try? JSONDecoder().decode(TripLog.self, from: JSONEncoder().encode(log)))?.replay().filter { $0.left == 60 }.map(\.by) ?? []
         ok("a saved drive replays the same countdown", !again.isEmpty && again.count == truth60.count && zip(again, truth60).allSatisfy { abs($0 - $1) < 0.5 }, "(\(again.count) turns, \(truth60.count) live, usual miss \(Int(log.usualMiss() ?? -1)) s)")
+        // The voice: how far, then once more at the turn, and never a street too early.
+        var calls: [(s: String, m: Double, stretch: Int)] = []; let e13 = TurnEngine(route: r); for f in trip { let i = e13.update(f); if let s = i.say { calls.append((s, i.meters, i.stretch)) } }
+        let early2 = calls.filter { c in c.m > 110 && !c.s.hasPrefix("In ") && !c.s.hasPrefix("No turns") && Move(c.s).kind != .arrive }, short = calls.filter { ["Turn left", "Turn right", "Keep left", "Keep right", "Take the exit"].contains($0.s) && $0.m < 130 }
+        ok("directions say how far, and again at the turn", early2.isEmpty && short.count >= 3, "(\(calls.count) said, \(short.count) at the turn) \(early2.map(\.s))")
+        let spoke: [(String, String)] = [("Turn right onto S La Brea Ave", "Turn right onto South La Brea Avenue"), ("Turn left onto W 3rd St", "Turn left onto West 3rd Street"), ("Keep left on CA-110 N toward I-5 North", "Keep left on Highway 1 10 North toward Interstate 5 North"),
+            ("Keep left to merge onto I-105 East toward Norwalk", "Keep left to merge onto Interstate 1 oh 5 East toward Norwalk"), ("Take exit 24B onto Hill Street toward Dodger Stadium", "Take exit 24 B onto Hill Street toward Dodger Stadium"), ("Turn right onto The Grove Dr, then turn left onto W 3rd St", "Turn right onto The Grove Drive, then turn left onto West 3rd Street"),
+            ("Turn left onto St Andrews Pl", "Turn left onto Saint Andrews Place"), ("Turn left onto Dr Martin Luther King Jr Blvd", "Turn left onto Doctor Martin Luther King Junior Boulevard"), ("Merge onto US-101 N", "Merge onto U S 1 oh 1 North"), ("Turn right onto St James St", "Turn right onto Saint James Street"), ("Take a left", "Take a left")]
+        let badly = spoke.filter { Words.aloud($0.0) != $0.1 }.map { "\($0.0) -> \(Words.aloud($0.0))" }
+        ok("road names are said the way people say them", badly.isEmpty, badly.joined(separator: "; "))
         let quiet = r.stretches.filter { $0.seconds >= 330 }.count
         ok("long quiet stretches are announced once each", calm >= quiet && calm <= quiet + 1, "(\(calm) said, \(quiet) long stretches)")
         ok("a damaged saved route is refused, not a crash", (try? JSONDecoder().decode(Route.self, from: Data(#"{"name":"x","line":[],"stretches":[],"along":[],"ends":[]}"#.utf8))) == nil)
