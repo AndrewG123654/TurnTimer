@@ -47,10 +47,10 @@ import TurnCore
     public func show(_ t: TurnInfo, now: Double) {
         guard on else { return }
         let words = [t.instruction, Words.spoken(t, place: ""), "\(TurnScreen<EmptyView>.signals(t))\(t.guessed)"].joined(separator: "|")
-        guard words != last || now - lastDrawn > 5, let frame = Self.picture(t) else { return }        // drawing is the costly part
+        let r = layer.sampleBufferRenderer, dropped = r.status == .failed || r.requiresFlushToResumeDecoding      // the phone can drop the picture when the app leaves the screen or locks
+        guard dropped || words != last || now - lastDrawn > 5, let frame = Self.picture(t) else { return }        // drawing is the costly part
         last = words; lastDrawn = now
-        let r = layer.sampleBufferRenderer
-        if r.status == .failed || r.requiresFlushToResumeDecoding { r.flush() }      // the phone can drop the picture when the app leaves the screen
+        if dropped { r.flush() }
         if let b = Self.sample(frame) { r.enqueue(b) }
         Testing.note("float picture: status \(r.status.rawValue) \(r.error?.localizedDescription ?? "") frame \(layer.frame) floating \(floating)")
     }
@@ -80,6 +80,7 @@ import TurnCore
     public func pictureInPictureController(_ c: AVPictureInPictureController, setPlaying playing: Bool) {}
     public func pictureInPictureControllerTimeRangeForPlayback(_ c: AVPictureInPictureController) -> CMTimeRange { CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity) }
     public func pictureInPictureControllerIsPlaybackPaused(_ c: AVPictureInPictureController) -> Bool { false }
+    public func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) { last = ""; problem = nil }        // a fresh picture right away
     public func pictureInPictureController(_ c: AVPictureInPictureController, didTransitionToRenderSize size: CMVideoDimensions) {}
     public func pictureInPictureController(_ c: AVPictureInPictureController, skipByInterval i: CMTime, completion: @escaping () -> Void) { completion() }
     public func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: any Error) { problem = "The floating sign couldn't start: \(error.localizedDescription)" }
