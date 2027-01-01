@@ -331,7 +331,7 @@ public final class TurnEngine {
         if t.seconds < 180 { spoken.insert("\(i)far") }
         if t.seconds < 90 { spoken.insert("\(i)lane") }
         if m.kind == .arrive { return "You\u{2019}ll arrive in \(long)" }
-        if t.seconds < 180 { return "In \(long), " + t.instruction.lowercasedFirst }
+        if t.seconds < 180 { return "In about \(long), " + t.instruction.lowercasedFirst }
         return ([.exitLeft, .exitRight].contains(m.kind) ? "Your exit is in " : "Next turn in ") + long + bunch(i)
     }
 }
