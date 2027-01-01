@@ -151,6 +151,11 @@ enum Checks {
         eg.refreshCurrent(from: eg.progress, seconds: 60)
         ok("a guessed time is never shown", unknown && !told && !eg.info(now: 30).guessed)
         ok("half minutes round down", Words.time(119) == "1\u{00BD} min" && Words.time(89) == "1 min" && Words.time(179) == "2\u{00BD} min" && Words.time(180) == "3 min" && Words.full(Words.time(100)) == "1 and a half minutes")
+        do { let e = TurnEngine(route: L); var i = e.info(now: 0), early = false, y = 0.0, t = 0
+            while y < 900 { t += 1; y += 27; i = e.update(go(0, min(y, 900), t, 27)) }; early = i.here
+            for _ in 0..<60 { t += 1; i = e.update(go(0, 900, t, 0)) }; let waiting = i.here, yellow = i.act
+            while y < 990 { t += 1; y += 5; i = e.update(go(0, min(y, 990), t, 5)) }
+            ok("stuck in line 100 m back isn't \"Now\", the corner is", early && !waiting && yellow && i.here, "(\(early) \(waiting) \(yellow) \(i.here))") }
         for (stop, most) in [(10.0, 10), (15.0, 2), (20.0, 0)] { var flips = 0
             for seed in 1...200 { var dice = Dice(seed), y = 0.0, t = 0, flip = false; let e = TurnEngine(route: L)
                 while y < 1000 - stop { t += 1; y = min(y + 13, 1000 - stop); e.update(go(dice.bell() * 4, y + dice.bell() * 4, t, 13)) }

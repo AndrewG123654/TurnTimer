@@ -340,11 +340,11 @@ enum Testing {
             do {
                 let r = try await AppleRoute.find("USC", Point(34.0720, -118.3577), Point(34.0224, -118.2851))
                 try Task.checkCancellation(); busy = false; begin(r); if allowed { gps.startUpdatingLocation() }
-                var t = now
+                var t = now; let step = CommandLine.arguments.contains("--slow") ? 500 : 125   // slow is for the robot, which needs minutes to find a button
                 for (i, s) in r.stretches.enumerated() {
                     let a = r.start(of: i), n = max(1, Int(s.seconds))
                     for k in 1...n {
-                        try await Task.sleep(for: .milliseconds(125)); t += 1
+                        try await Task.sleep(for: .milliseconds(step)); t += 1
                         take(Fix(time: t, point: r.point(at: a + (r.ends[i] - a) * Double(k) / Double(n)), accuracy: 5, speed: (r.ends[i] - a) / Double(n)))
                     }
                 }

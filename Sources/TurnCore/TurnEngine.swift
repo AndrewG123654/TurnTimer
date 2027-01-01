@@ -233,6 +233,7 @@ public final class TurnEngine {
         if acting?.stretch != now || (out.seconds > 90 && acting?.here == false) { acting = nil }
         if (!out.guessed && out.seconds <= (lanes ? 35 : 22)) || (fix.speed > 2 && out.meters / fix.speed <= 12) { acting = (now, acting?.here ?? false) }
         if acting != nil, out.meters < 35 || (fix.speed > 2 && out.meters / fix.speed <= 4) { acting = (now, true) }
+        else if acting?.here == true, stopped, out.meters > 60 { acting = (now, false) }   // stuck in the line before the light: yellow, but not "Now"
         out.act = acting != nil; out.here = acting?.here ?? false
         out.say = prompt(now, out, speed: fix.speed)
         return out
