@@ -5,6 +5,7 @@ public struct Move: Equatable, Sendable {
     public enum Kind: String, Sendable { case left, right, slightLeft, slightRight, keepLeft, keepRight, exitLeft, exitRight, uturn, straight, arrive, roundabout }
     public struct Shield: Equatable, Sendable { public var system: String, number: String }   // "I", "105"
     public var kind: Kind, title: String, exit: String?, shield: Shield?
+    private var leaving = false
     public var around: Int?                                      // which way out of a roundabout, counting from 1
 
     public init(_ sentence: String) {
@@ -19,7 +20,7 @@ public struct Move: Equatable, Sendable {
         let plain = sentence.lowercased().replacingOccurrences(of: #"\s(onto|towards?)\s.*"#, with: "", options: .regularExpression)
         let circle = plain.range(of: #"\b(roundabout|traffic circle|rotary)\b"#, options: .regularExpression) != nil
         if circle {
-            kind = .roundabout
+            kind = .roundabout; leaving = plain.range(of: #"^(exit|leave) the"#, options: .regularExpression) != nil
             let words = ["first", "second", "third", "fourth", "fifth", "sixth"]
             if let w = find(#"\b(first|second|third|fourth|fifth|sixth|\d(?=st|nd|rd|th))\w* exit\b"#, in: plain)?.first { around = Int(w) ?? words.firstIndex(of: w).map { $0 + 1 } }
             else if let n = find(#"\bexit (\d)\b"#, in: plain)?.first { around = Int(n) }
@@ -48,7 +49,7 @@ public struct Move: Equatable, Sendable {
         case .keepLeft: "Keep left"; case .keepRight: "Keep right"
         case .exitLeft: "Exit left"; case .exitRight: "Take the exit"
         case .uturn: "Make a U-turn"; case .straight: "Continue"; case .arrive: "Arrive"
-        case .roundabout: around.map { "Take the \(Self.order($0)) exit" } ?? "Enter the roundabout"
+        case .roundabout: around.map { "Take the \(Self.order($0)) exit" } ?? (leaving ? "Exit the roundabout" : "Enter the roundabout")
         }
     }
     private static func order(_ n: Int) -> String { ["first", "second", "third", "fourth", "fifth", "sixth"].indices.contains(n - 1) ? ["first", "second", "third", "fourth", "fifth", "sixth"][n - 1] : "\(n)th" }

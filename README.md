@@ -68,7 +68,7 @@ Builds `turnsim` on GitHub and returns it with pictures of the signs. Use it whe
 Each drive is saved on the phone only (Files > On My iPhone > Turn Timer > Drives, newest 30). The start page says how far off the last one was, with a Share link. `turnsim replay <files>` runs them again and compares our timing with Apple's own. The files show where you drove, so never upload them.
 
 ## iPhone build
-Private project AndrewG123654/TurnTimer. `gh workflow run iphone.yml`, then `gh run download` gives an unsigned `TurnTimer.ipa`. Install it with a free Apple ID (lasts 7 days) or through a parent's $99/yr account.
+Project AndrewG123654/TurnTimer, public only while building (private builds hit GitHub's monthly limit). Make it private again when a round is done. `gh workflow run iphone.yml`, then `gh run download` gives an unsigned `TurnTimer.ipa`. Install it with a free Apple ID (lasts 7 days) or through a parent's $99/yr account.
 
 ## Run it
 `swift build -c release`, then:
@@ -80,14 +80,15 @@ Private project AndrewG123654/TurnTimer. `gh workflow run iphone.yml`, then `gh 
 - `.build/release/TurnTimerApp --demo` (the app on the Mac)
 Code: `TurnCore` counts, `TurnUI` is the screens, map and GPS, `TurnTimerApp` starts it, `turnsim` tests it.
 
-## Review of Jan 1 2027: still to fix (two fresh reviewers; line numbers in TurnEngine/Driving may have moved)
-Done on branch `sign-shape`: items 1, 4, 8 of the bug list, Google link shows its routes, voice over other maps never names a turn, Big names the road for 8 s after a turn, "New route" line, Continue trip, Open Settings, expiry warning. After the last three one-line fixes nothing has been rebuilt or rechecked.
-- Arriving: on the last stretch within about 150 m of the goal, count as arrived instead of "Rerouting" (big parking lots).
-- Starting in a lot or garage more than 35 m from the route counts as a wrong turn. Don't count misses before the first match within about 300 m.
-- Roundabouts ("take the second exit") draw a freeway exit arrow (`Move.swift`).
-- GPS lost right after a stop: the number can stay frozen up to 45 s. Use 5 s once a poor fix arrives.
-- "Timing..." for up to a minute after a turn: call `timeThisTurn` when the stretch changes and is still guessed.
-- Reroute falls back to Apple's first route even when it goes backwards.
-- After a call, `regain()` only runs if iOS says the interruption ended. Add a CXCallObserver delegate. Test with a real call.
-- Swiping the app away can leave the old strip on the lock screen: end it on willTerminate.
-- Some streets learn as freeways (`isFreeway` reads "toward I-405").
+## Reviews of Jan 1 2027
+Three fresh reviews, about 30 findings. Fixed, each with a check where a check is possible:
+- Arriving: turning in to park within 150 m of the end counts as arrived. If you then drive on, it takes it back.
+- Leaving a lot or garage: "Drive to the route" instead of "Rerouting", and no number until it can move. Only at the start of a trip, never after a reroute.
+- Roundabouts get a ring with the exit number. No arrowhead: Apple doesn't say which direction the exit points.
+- "No GPS" after 5 s when rough GPS keeps coming (garage), 45 s when parked in silence. "Finding GPS" before the first fix.
+- A new road is timed as soon as you turn onto it. A new route that starts behind you is asked for again from about 7 s down your road.
+- With another maps app leading, our voice says only times. Nothing is said during a phone call. The sign's sound comes back after one.
+- "Continue to ..." after the phone closes the app, or after a long stop. If your road isn't offered any more, you pick.
+- Swiping the app away takes the lock screen countdown with it. Streets "toward I-405" no longer count as freeways.
+Left for after a real ride: whether "off by about N sec" belongs on the start page, a spoken "slower ahead", fewer choices on the route page.
+Only a real phone can show: a real call, swiping the app away, Locked, and the Maps button.

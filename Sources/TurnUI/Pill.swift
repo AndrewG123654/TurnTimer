@@ -8,6 +8,7 @@ struct PillLead: View {
         if t.arrived { return "mappin.circle.fill" }
         if t.note == .differentRoute { return "map.fill" }
         if t.note == .noSignal { return "wifi.slash" }
+        if t.note != nil { return "location.fill" }
         return t.offRoute ? "arrow.triangle.2.circlepath" : nil
     }
     var body: some View {
@@ -21,6 +22,7 @@ struct PillTime: View {
         if t.arrived { return ("Here", nil) }
         if t.note == .differentRoute { return ("Use map", nil) }
         if t.note == .noSignal { return ("No internet", nil) }
+        if let n = t.note { return (n == .finding ? "Finding GPS" : "Go to route", nil) }
         if t.offRoute { return ("Rerouting", nil) }
         if t.stale { return ("No GPS", nil) }
         if t.guessed { let m = Words.distance(t.meters).split(separator: " ").map(String.init); return (m[0], m[1]) }

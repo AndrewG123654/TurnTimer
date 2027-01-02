@@ -201,7 +201,12 @@ enum Testing {
         if waiting { waiting = false; search(from: f.point) }
         guard let e = engine else { return }
         let wasDone = e.info(now: f.time).arrived, was = e.info(now: f.time), i = e.update(f); spread(i, f.time); if !wasDone { log?.add(f) }
-        if f.time - kept > 60, !i.arrived { keep() }
+        if wasDone, !i.arrived { arrivedAt = nil; float.on = true; fit()                                      // not there after all
+            #if os(iOS)
+            Phone.awake(true)
+            #endif
+        }
+        if f.time - kept > 60 || wasDone, !i.arrived { keep() }
         if let s = i.say, !quietly || (i.between && info?.note == nil && !onCall) { say(s) }
         if i.arrived, !wasDone { if pretend == nil { Unfinished.saved = nil }; if !quietly { say("You have arrived") }; save(); rest() }      // GPS stays on until the trip is put away, or the phone may freeze the app with "Here" still showing
         if !i.offRoute { failed = false }
@@ -227,7 +232,7 @@ enum Testing {
                     let all = try await AppleRoute.choices(g.name, p, g.point)
                     guard asked == mine else { return }        // stopped or changed while waiting
                     choices = all.sorted { ($0.trip / 60).rounded() < ($1.trip / 60).rounded() }; gps.stopUpdatingLocation()       // no need for GPS while choosing
-                    if let w = same { same = nil; choose(choices.firstIndex { $0.way == w } ?? 0, back: true) }
+                    if let w = same { same = nil; if let n = choices.firstIndex(where: { $0.way == w }) { choose(n, back: true) } }          // your road isn't offered any more: you pick
                 } else {
                     // Of the ways from here, take the one that goes the way you're already driving.
                     let all = try await onward(g.name, p, g.point)
@@ -249,7 +254,7 @@ enum Testing {
     private func onward(_ name: String, _ p: Point, _ to: Point) async throws -> [Route] {
         let all = try await AppleRoute.choices(name, p, to)
         guard let c = course, speed > 6, !all.contains(where: agrees) else { return all }
-        let m = max(150, speed * 12), v = speed
+        let m = max(100, speed * 7), v = speed                    // not too far, or a bend in the road won't match the straight line to it
         let more = ((try? await AppleRoute.choices(name, p.moved(m, toward: c), to)) ?? []).filter { agrees($0) && $0.line[0].meters(to: p) < m * 1.5 }.map { $0.from(p, seconds: m / v) }
         return more.isEmpty ? all : more
     }
@@ -351,7 +356,9 @@ enum Testing {
         // Parked at the end of the route counts as there after 5 minutes. Anywhere else only after 20: it could be a jam, or a line for parking.
         let there = h.meters(to: g.point) < 400 && i.stretch == (engine?.route.stretches.count ?? 0) - 1 && i.meters < 150
         // Parked well off the route, it's neither.
-        if t - resting!.since > (there ? 300 : i.offRoute ? 600 : 1200) { stop() }
+        guard t - resting!.since > (there ? 300 : i.offRoute ? 600 : 1200) else { return }
+        let way = engine?.route.way ?? ""; stop()
+        if !there { Unfinished.saved = .init(name: g.name, point: g.point, way: way, seen: Date()) }          // a long lunch: the start page offers to go on
     }
     private func freshen(_ r: Route, _ i: Int) async -> Bool {
         guard let e = engine, !Task.isCancelled else { return false }
@@ -370,7 +377,7 @@ enum Testing {
     private func say(_ s: String) {
         let silent = muted && !quietly                            // the speaker button belongs to our own directions
         Testing.note("say\(silent ? " (muted)" : ""): \(Words.aloud(s))")
-        guard !silent else { return }
+        guard !silent, !onCall else { return }                    // never talk over a phone call
         hushed = now                                              // taking the sound can pause the floating sign; that isn't a tap on its button
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: quietly ? [.duckOthers] : [.duckOthers, .interruptSpokenAudioAndMixWithOthers])      // never cut off the other app's directions

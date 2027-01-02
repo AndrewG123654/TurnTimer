@@ -156,9 +156,11 @@ struct LiveMap: View {
         Map(position: $camera, interactionModes: []) {
             if t.offRoute { MapPolyline(coordinates: route.line.map(at)).stroke(Look.driven, style: .init(lineWidth: 6, lineCap: .round, lineJoin: .round)) }
             else {
-                MapPolyline(coordinates: road(0, progress)).stroke(Look.driven, style: .init(lineWidth: 6, lineCap: .round, lineJoin: .round))
-                MapPolyline(coordinates: road(progress, route.length)).stroke(.white, style: .init(lineWidth: 15, lineCap: .round, lineJoin: .round))
-                MapPolyline(coordinates: road(progress, route.length)).stroke(Look.route, style: .init(lineWidth: 10, lineCap: .round, lineJoin: .round))
+                // Only the part that can be on screen: redrawing a 300 mile line every second warms up the phone.
+                let from = max(0, progress - 2000), to = min(route.length, progress + 12_000)
+                MapPolyline(coordinates: road(from, progress)).stroke(Look.driven, style: .init(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                MapPolyline(coordinates: road(progress, to)).stroke(.white, style: .init(lineWidth: 15, lineCap: .round, lineJoin: .round))
+                MapPolyline(coordinates: road(progress, to)).stroke(Look.route, style: .init(lineWidth: 10, lineCap: .round, lineJoin: .round))
                 if !t.arrived, t.meters > 40 { Annotation("", coordinate: at(route.point(at: t.turnAt))) { TurnMark(t.instruction, hot: TurnScreen<EmptyView>.signals(t)) } }
                 let marks = Words.marks(t, from: progress)
                 ForEach(marks, id: \.minute) { p in Annotation("", coordinate: at(route.point(at: p.along))) { Post(minute: p.minute) } }

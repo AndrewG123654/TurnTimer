@@ -27,7 +27,7 @@ public struct TurnInfo: Sendable {
     public var held = false              // standing in line for the turn, usually at a red light: seconds can't be known
     public var fresh = false             // the last turn was just made: the moment to name the next one
     public var note: Note?               // something the driver should know instead of a number
-    public enum Note: String, Codable, Sendable { case differentRoute, noSignal }
+    public enum Note: String, Codable, Sendable { case differentRoute, noSignal, toRoute, finding }
 }
 
 extension TurnInfo {
@@ -47,6 +47,9 @@ public final class TurnEngine {
     public var otherMap = false                                  // another maps app gives the directions. It may know a different turn, so our voice never names one
     public var goal: Point?                                      // the place itself. Apple's line can stop at the curb of a big one
     private var begun = false                                    // really on the route, not still in the lot or garage it starts from
+    private var unmet = 0                                        // fixes in that lot so far. The number can't move there, so it isn't shown
+    private var heard: Double?                                   // the last usable fix, kept through a reroute
+    private var early = false                                    // counted as arrived before the end of the line, so driving on takes it back
     private var blurred = false                                  // the phone still reports, but too roughly to use
     private var since: (stretch: Int, time: Double)?             // when this stretch got properly under way
     private var enteredAt: Double?, clean = false, spoken: Set<String> = [], warnedAt: Double?
@@ -123,7 +126,7 @@ public final class TurnEngine {
     /// Use after a reroute. Keeps what was learned.
     public func replace(route: Route, at: Double = 0) {
         self.route = route; progress = at; held = false; misses = 0; offRoute = false; arrived = false
-        begun = at > 0; blurred = false; enteredAt = nil; clean = false; spoken = []; last = nil; matched = nil; strays = 0; reach = 500; back = nil; lostFor = 0; stoppedAt = nil; settle = 0; live = nil; arriveAt = nil; trail = []; moved = 0; acting = nil; low = nil; since = nil; mapBlocks(); wholeTrip()
+        begun = true; unmet = 0; early = false; blurred = false; enteredAt = nil; clean = false; spoken = []; last = nil; matched = nil; strays = 0; reach = 500; back = nil; lostFor = 0; stoppedAt = nil; settle = 0; live = nil; arriveAt = nil; trail = []; moved = 0; acting = nil; low = nil; since = nil; mapBlocks(); wholeTrip()
     }
 
     /// Apple's whole-trip time counts the waiting at every turn. Its separate stretch times don't: added up, they came out 10% short on real routes.
@@ -165,6 +168,7 @@ public final class TurnEngine {
     private var index: Int { route.ends.firstIndex { $0 > progress - 12 } ?? route.ends.count - 1 }
 
     @discardableResult public func update(_ fix: Fix) -> TurnInfo {
+        if arrived, early, fix.accuracy >= 0, fix.accuracy <= 25, fix.speed > 8, away(fix.point) > 200 { arrived = false; early = false; offRoute = true; back = nil }      // it was a wrong turn after all
         guard !arrived, fix.accuracy >= 0, fix.accuracy <= 65 else {
             if fix.accuracy > 65, fix.speed < 0 || fix.speed >= 1 { blurred = true }          // a garage or tunnel, not a phone resting at a light
             return info(now: fix.time)
@@ -180,7 +184,7 @@ public final class TurnEngine {
         // loops back, pushes us forward and the real position then looks off-route. The distance keeps
         // growing until a fix matches, so a bad first fix after a tunnel can't strand us.
         if let l = last { reach += gap <= 3 && fix.speed >= 0 ? gap * (max(fix.speed, l.speed) + 6) : 45 + gap * 45 }
-        last = fix; lostFor = max(lostFor, gap); blurred = false
+        last = fix; heard = fix.time; lostFor = max(lostFor, gap); blurred = false
         let stopped = fix.speed >= 0 && fix.speed < 1
         if !stopped { stoppedAt = nil } else if stoppedAt == nil { stoppedAt = fix.time }
         // Creeping up in line doesn't end the wait. Driving off does.
@@ -217,7 +221,7 @@ public final class TurnEngine {
         // Right after lost GPS the first match may be a bad one, so keep looking widely for a few more.
         if lostFor > 10 { settle = 4 }
         if settle > 0 { settle -= 1 } else { reach = 15 }
-        misses = 0; lostFor = 0; back = nil; matched = fix.time
+        misses = 0; unmet = 0; lostFor = 0; back = nil; matched = fix.time
         // Standing still, GPS wobble alone would creep us forward.
         if !stopped || along > progress + max(20, fix.accuracy) { progress = max(progress, along) }
         if gap > 10 || fix.time - (stoppedAt ?? fix.time) > 150 { clean = false }   // lost GPS or a long stop: don't learn from this
@@ -264,17 +268,18 @@ public final class TurnEngine {
 
     /// How far the place is, by its own spot or the end of Apple's line, whichever is closer.
     private func away(_ p: Point) -> Double { min(p.meters(to: route.point(at: route.length)), goal.map { p.meters(to: $0) } ?? .infinity) }
-    private func park(_ fix: Fix) -> TurnInfo { arrived = true; offRoute = false; matched = fix.time; return info(now: fix.time) }
+    private func park(_ fix: Fix) -> TurnInfo { arrived = true; early = true; offRoute = false; matched = fix.time; return info(now: fix.time) }
 
     private func miss(_ fix: Fix) -> TurnInfo {
         // Finding the way out of a parking lot isn't a wrong turn. Getting up to speed somewhere else is.
-        if !begun, !offRoute, fix.speed < 9, fix.point.meters(to: route.point(at: 0)) < 300 { misses = 0; strays = 0; enteredAt = nil; matched = fix.time; return info(now: fix.time) }
+        if !begun, !offRoute, fix.speed < 9, fix.point.meters(to: route.point(at: 0)) < 300 { unmet += 1; misses = 0; strays = 0; enteredAt = nil; acting = nil; matched = fix.time; return info(now: fix.time) }
         if fix.speed < 0 || fix.speed >= 1 { misses += 1 }        // you can't leave the route while standing still
         // Heading another way than the road settles it sooner.
         let wrong = fix.course >= 0 && fix.speed > 3 && Route.turn(fix.course, route.heading(at: progress, ahead: 25)) > 50
         if misses >= (wrong ? 2 : 5), !offRoute {
+            unmet = 0
             // Turning in to park near the end is arriving, not a wrong turn.
-            if index == route.ends.count - 1, fix.speed < 13, away(fix.point) < 150 { return park(fix) }
+            if index == route.ends.count - 1, fix.speed < 13, route.length - progress < 400, away(fix.point) < 150 { return park(fix) }
             offRoute = true; clean = false; back = nil }
         return info(now: fix.time)
     }
@@ -300,11 +305,12 @@ public final class TurnEngine {
         let quick = i + 1 < route.stretches.count && expected(i + 1) < 25
         var out = TurnInfo(instruction: s.instruction, then: quick ? route.stretches[i+1].instruction.lowercasedFirst : nil,
                         meters: left, seconds: secs, fraction: whole > 0 ? left / whole : 0, stretch: i,
-                        stale: (matched ?? last?.time).map { now - $0 > (stoppedAt == nil || blurred ? 5 : 45) } ?? true, offRoute: offRoute, arrived: arrived,
+                        stale: (matched ?? last?.time ?? heard).map { now - $0 > (stoppedAt == nil || blurred ? 5 : 45) } ?? true, offRoute: offRoute, arrived: arrived,
                         upcoming: ups.map { (instruction: $0.0, seconds: $0.1, meters: $0.2) }, total: total, arriveAt: arriveAt.map { abs(now + total - $0) < 50 ? $0 : now + total } ?? now + total, turnAt: route.ends[i], posts: posts, say: nil,
                         guessed: guess, nextGuessed: i + 1 < route.stretches.count && route.stretches[i + 1].guessed == true && expected(i + 1) > 40)
         if adaptive, let l = low, l.stretch == i, secs > l.seconds, secs < l.seconds + max(10, l.seconds * Self.hold) { out.seconds = l.seconds }
         if let a = acting, a.stretch == i { out.act = true; out.here = a.here }
+        if !arrived, !offRoute { if heard == nil { out.note = .finding } else if unmet >= 3 { out.note = .toRoute } }
         out.fresh = since.map { $0.stretch == i && now - $0.time < 8 } ?? false
         out.held = held && out.seconds < 57.5 && !out.here && !out.guessed && !arrived
         return out
@@ -410,7 +416,8 @@ public enum Words {
     }
     /// What to show when a number would mislead.
     public static func says(_ n: TurnInfo.Note) -> (big: String, small: String) {
-        switch n { case .differentRoute: ("Different route", "Follow your maps app"); case .noSignal: ("No internet", "Follow the road signs") }
+        switch n { case .differentRoute: ("Different route", "Follow your maps app"); case .noSignal: ("No internet", "Follow the road signs")
+        case .toRoute: ("Drive to the route", "The countdown starts there"); case .finding: ("Finding GPS", "One moment") }
     }
     /// How soon the turn after this one follows it.
     public static func gap(_ s: Double) -> String { s < 10 ? "right after" : time(s) + " later" }

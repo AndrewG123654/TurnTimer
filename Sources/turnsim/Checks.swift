@@ -278,15 +278,23 @@ enum Checks {
         func lot(_ v: Double) -> (off: Bool, ends: TurnInfo) { let e = TurnEngine(route: L); var t = 0, off = false, i = e.info(now: 0)
             func step(_ x: Double, _ y: Double, _ v: Double, _ c: Double) { t += 1; var f = go(x, y, t, v); f.course = c; i = e.update(f); off = off || i.offRoute }
             var x = -150.0; while x > -220 { x -= v; step(x, -60, v, 270) }; while x < 0 { x += v; step(x, -60, v, 90) }; var y = -60.0; while y < 600 { y += 10; step(0, y, 10, 0) }; return (off, i) }
+        let lost = TurnEngine(route: L), before = lost.info(now: 0).note; for k in 0..<8 { lost.update(go(-200 - Double(k) * 5, -60, k + 1, 5)) }
+        ok("no live-looking number before the countdown can move", before == .finding && lost.info(now: 9).note == .toRoute)
+        // A reroute starts on the road, so leaving that one slowly is noticed like any wrong turn.
+        let again2 = TurnEngine(route: L); again2.update(go(0, 0, 1, 6)); again2.replace(route: L); var k2 = 1; while !again2.info(now: Double(k2)).offRoute, k2 < 40 { k2 += 1; again2.update(go(Double(k2) * 6, 0, k2, 6)) }
+        ok("leaving a new route slowly is noticed", k2 < 20 && !again2.info(now: Double(k2)).stale, "(after \(k2) s)")
+        do { let e = TurnEngine(route: L); var t = 0, i = e.info(now: 0); for y in stride(from: 0.0, through: 1000, by: 12) { t += 1; i = e.update(go(0, y, t, 12)) }; for x in stride(from: 12.0, through: 876, by: 12) { t += 1; i = e.update(go(x, 1000, t, 12)) }
+            for k in 1...12 { t += 1; i = e.update(go(880, 1000 + Double(k) * 8, t, 8)) }; let was = i.arrived; for k in 1...20 { t += 1; i = e.update(go(880, 1100 + Double(k) * 13, t, 13)) }
+            ok("driving on after an early arrival takes it back", was && !i.arrived && i.offRoute, "(\(was) \(i.arrived) \(i.offRoute))") }
         let slowLot = lot(5), fast = lot(14)
-        ok("finding the way out of a parking lot isn't a wrong turn", !slowLot.off && abs(slowLot.ends.meters - 400) < 15 && !slowLot.ends.stale && fast.off, "(\(Int(slowLot.ends.meters)) m left of 400)")
+        ok("finding the way out of a parking lot isn't a wrong turn", !slowLot.off && abs(slowLot.ends.meters - 400) < 15 && !slowLot.ends.stale && slowLot.ends.note == nil && fast.off, "(\(Int(slowLot.ends.meters)) m left of 400)")
         // Into a garage right after a stop: rough GPS keeps coming, and the old number may not stay up. Parked with rough GPS, it may.
         func garage(_ v: Double) -> Bool { let e = TurnEngine(route: L); for k in 1...20 { e.update(go(0, Double(k) * 12, k, 12)) }; for k in 21...25 { e.update(go(0, 240, k, 0)) }
             for k in 26...34 { var f = go(0, 250, k, v); f.accuracy = 120; e.update(f) }; return e.info(now: 34).stale }
         ok("a number never freezes going into a garage", garage(5) && garage(-1) && !garage(0))
         let fw: [(String, Bool)] = [("Turn right onto Venice Blvd toward I-405", false), ("Turn left onto CA-1 N", false), ("Merge onto CA-110 N", true), ("Turn right to merge onto US-101 N", true), ("Take the exit onto I-10 W toward Santa Monica", true), ("Keep left on CA-110 N toward I-5 North", true), ("Turn right onto I-10 E", true), ("Turn left onto W 3rd St", false)]
         ok("only real freeways teach the freeway habit", fw.allSatisfy { AppleRoute.isFreeway($0.0) == $0.1 }, fw.filter { AppleRoute.isFreeway($0.0) != $0.1 }.map(\.0).joined(separator: "; "))
-        let rings: [(String, Int?, String, String)] = [("At the roundabout, take the second exit onto Main St", 2, "Main St", "Take the second exit"), ("Take the 3rd exit at the roundabout", 3, "Take the third exit", "Take the third exit"), ("Enter the roundabout", nil, "Enter the roundabout", "Enter the roundabout"), ("At the traffic circle, take the 1st exit toward Downtown", 1, "Downtown", "Take the first exit"), ("At the roundabout, take exit 2 onto Oak Ave", 2, "Oak Ave", "Take the second exit")]
+        let rings: [(String, Int?, String, String)] = [("At the roundabout, take the second exit onto Main St", 2, "Main St", "Take the second exit"), ("Take the 3rd exit at the roundabout", 3, "Take the third exit", "Take the third exit"), ("Enter the roundabout", nil, "Enter the roundabout", "Enter the roundabout"), ("Exit the roundabout onto Elm St", nil, "Elm St", "Exit the roundabout"), ("At the traffic circle, take the 1st exit toward Downtown", 1, "Downtown", "Take the first exit"), ("At the roundabout, take exit 2 onto Oak Ave", 2, "Oak Ave", "Take the second exit")]
         let bent = rings.filter { q in let m = Move(q.0); return m.kind != .roundabout || m.around != q.1 || m.title != q.2 || m.action != q.3 || m.exit != nil }.map(\.0)
         ok("roundabouts get their own arrow, not a freeway exit's", bent.isEmpty && Move("Turn left onto Rotary Dr").kind == .left, bent.joined(separator: "; "))
         do { let n = L.from(P(0, -200), seconds: 15), p = P(0, 0).moved(300, toward: 90)
