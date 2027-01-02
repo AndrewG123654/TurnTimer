@@ -10,3 +10,4 @@ iphone/*.xcodeproj
 iphone/Info.plist
 iphone/Widget-Info.plist
 iphone/build/
+*.gpx

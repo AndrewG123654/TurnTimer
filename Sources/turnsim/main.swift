@@ -22,6 +22,10 @@ case "replay": // turnsim replay <drive files>: real drives from the phone, with
     for f in CommandLine.arguments.dropFirst(2) { let l = try JSONDecoder().decode(TripLog.self, from: Data(contentsOf: URL(fileURLWithPath: f))); ours += l.replay(); apples += l.replay(adaptive: false) }
     for m in TripLog.marks { func s(_ a: [TripLog.Miss]) -> String { let b = a.filter { $0.left == m }.map(\.by), n = Double(max(1, b.count)); return String(format: "%3.0f s off (%+.0f)", b.map(abs).reduce(0, +) / n, b.reduce(0, +) / n) }
         print("\(m) s before the turn, \(ours.filter { $0.left == m }.count) turns: ours \(s(ours)), Apple's \(s(apples))") }
+case "gpx": // turnsim gpx <route number> <file.gpx>: a made-up drive for playing into a real phone as pretend GPS. Never commit one from a real drive.
+    let r = load()[Int(CommandLine.arguments[2])!], start = Date(), f = ISO8601DateFormatter()
+    let dots = Drive(r, Driver(), seed: 3).truth.enumerated().map { n, m in let p = r.point(at: m); return String(format: "<trkpt lat=\"%.6f\" lon=\"%.6f\"><time>%@</time></trkpt>", p.lat, p.lon, f.string(from: start.addingTimeInterval(Double(n)))) }
+    try ("<?xml version=\"1.0\"?>\n<gpx version=\"1.1\" creator=\"turnsim\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg>\n" + dots.joined(separator: "\n") + "\n</trkseg></trk></gpx>\n").write(toFile: CommandLine.arguments[3], atomically: true, encoding: .utf8); print("\(dots.count) seconds")
 case "voice": // turnsim voice: everything said on each saved route
     for r in load() { let e = TurnEngine(route: r); print("--", r.name); for f in Drive(r, Driver(), seed: 3).fixes { let i = e.update(f); if let s = i.say { print(String(format: "%5.0f m %4.0f s  ", i.meters, i.seconds), Words.aloud(s)) } } }
 case "check": Hard.options(); Checks.run(load())

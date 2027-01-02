@@ -98,6 +98,7 @@ enum Testing {
     #else
     private let onCall = false
     #endif
+    private var fake = false                                       // a pretend drive played into the phone from a computer: count it, but never learn from it or keep it
     private var speed = 0.0, leg = 0                               // `leg` numbers each route, so an answer about the last one isn't used on this one
     private var lastSearch = Date.distantPast, waiting = false, asked = 0, splits: [Double] = [], log: TripLog?, failed = false, resting: (at: Point, since: Double)?, arrivedAt: Double?   // `asked` numbers each search, so late answers to old ones are ignored
 
@@ -131,7 +132,7 @@ enum Testing {
 
     public func go(to name: String, _ p: Point) {
         if gps.accuracyAuthorization == .reducedAccuracy, allowed { problem = "Turn on Precise Location for this app in Settings."; return }
-        pretend?.cancel(); pretend = nil; problem = nil; goal = (name, p); same = nil; waiting = true; busy = true
+        pretend?.cancel(); pretend = nil; fake = false; problem = nil; goal = (name, p); same = nil; waiting = true; busy = true
         if gps.authorizationStatus == .notDetermined { gps.requestWhenInUseAuthorization() }
         gps.startUpdatingLocation()
         giveUp?.cancel()
@@ -149,10 +150,10 @@ enum Testing {
 
     /// Picks up a trip the phone cut short: same place, same road, and no questions.
     public func proceed(_ u: Unfinished) { go(to: u.name, u.point); if waiting { same = u.way } }
-    private func keep() { if pretend == nil, let g = goal, let e = engine { kept = now; Unfinished.saved = .init(name: g.name, point: g.point, way: e.route.way, seen: Date()) } }
+    private func keep() { if pretend == nil, !fake, let g = goal, let e = engine { kept = now; Unfinished.saved = .init(name: g.name, point: g.point, way: e.route.way, seen: Date()) } }
 
     public func stop() {
-        if engine != nil, pretend == nil { Unfinished.saved = nil }; same = nil
+        if engine != nil, pretend == nil, !fake { Unfinished.saved = nil }; same = nil
         save(); gps.stopUpdatingLocation(); clock?.invalidate(); times?.cancel(); giveUp?.cancel(); pretend?.cancel(); pretend = nil; voice.stopSpeaking(at: .immediate)
         asked += 1; engine = nil; info = nil; log = nil; goal = nil; choices = []; spares = []; float.on = false; waiting = false; busy = false
         splits = []; failed = false; opened = false; resting = nil; arrivedAt = nil; course = nil; cantFloat = nil; here = nil     // the practice drive's pretend spot must not linger
@@ -188,6 +189,7 @@ enum Testing {
     public func locationManager(_ m: CLLocationManager, didUpdateLocations all: [CLLocation]) {
         guard pretend == nil else { return }                       // the practice drive only uses GPS to stay awake in the background
         for l in all where l.horizontalAccuracy >= 0 && abs(l.timestamp.timeIntervalSinceNow) < 10 {
+            if l.sourceInformation?.isSimulatedBySoftware == true, !fake { fake = true; Testing.note("pretend GPS") }
             take(Fix(time: l.timestamp.timeIntervalSinceReferenceDate, point: Point(l.coordinate.latitude, l.coordinate.longitude), accuracy: l.horizontalAccuracy, speed: l.speed, course: l.course))
         }
     }
@@ -358,7 +360,7 @@ enum Testing {
         // Parked well off the route, it's neither.
         guard t - resting!.since > (there ? 300 : i.offRoute ? 600 : 1200) else { return }
         let way = engine?.route.way ?? ""; stop()
-        if !there { Unfinished.saved = .init(name: g.name, point: g.point, way: way, seen: Date()) }          // a long lunch: the start page offers to go on
+        if !there, !fake { Unfinished.saved = .init(name: g.name, point: g.point, way: way, seen: Date()) }          // a long lunch: the start page offers to go on
     }
     private func freshen(_ r: Route, _ i: Int) async -> Bool {
         guard let e = engine, !Task.isCancelled else { return false }
@@ -390,7 +392,7 @@ enum Testing {
         UserDefaults.standard.data(forKey: "learner").flatMap { try? JSONDecoder().decode(Learner.self, from: $0) } ?? Learner()
     }
     private func save() {
-        guard pretend == nil, let e = engine, let d = try? JSONEncoder().encode(e.learner) else { return }
+        guard pretend == nil, !fake, let e = engine, let d = try? JSONEncoder().encode(e.learner) else { return }
         UserDefaults.standard.set(d, forKey: "learner")
         if let log, log.steps.count > 120 { Drives.write(log) }
     }

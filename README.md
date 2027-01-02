@@ -70,6 +70,9 @@ Each drive is saved on the phone only (Files > On My iPhone > Turn Timer > Drive
 ## iPhone build
 Project AndrewG123654/TurnTimer, public only while building (private builds hit GitHub's monthly limit). Make it private again when a round is done. `gh workflow run iphone.yml`, then `gh run download` gives an unsigned `TurnTimer.ipa`. Install it with a free Apple ID (lasts 7 days) or through a parent's $99/yr account.
 
+## A pretend drive on the real iPhone (not tried yet)
+`turnsim gpx 0 <file>` writes a made-up drive. `pymobiledevice3` can play it into the phone over the cable: rules in `~/.claude/github-tools.md`, ask Andrew before each one, always run its clear command after. iOS marks such positions as simulated, and the app then doesn't learn, log the drive or keep an unfinished trip.
+
 ## Run it
 `swift build -c release`, then:
 - `.build/release/turnsim check -v` from this folder, and again from `rush-hour/` (about 5 s each)
