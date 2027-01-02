@@ -192,7 +192,11 @@ public final class TurnEngine {
 
         // Came in another way and stopped at the door.
         if offRoute, fix.speed >= 0, fix.speed < 5, away(fix.point) < 45 { return park(fix) }
-        let spots = route.matches(fix.point, from: max(0, progress - 90), to: offRoute ? route.length : min(route.length, progress + reach), tolerance: 35 + fix.accuracy)
+        var spots = route.matches(fix.point, from: max(0, progress - 90), to: offRoute ? route.length : min(route.length, progress + reach), tolerance: 35 + fix.accuracy)
+        // Two sides of a hairpin, or a road passed twice: the way we're facing tells which.
+        if offRoute || lostFor > 10, spots.count > 1, fix.course >= 0, fix.speed > 4 {
+            let facing = spots.filter { Route.turn(fix.course, route.heading(at: $0, ahead: 25)) < 60 }; if !facing.isEmpty { spots = facing }
+        }
         let along: Double
         if offRoute || (lostFor > 10 && spots.count > 1) {
             // After leaving the route, or losing GPS where the route passes twice, one matching fix isn't enough.
