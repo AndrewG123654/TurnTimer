@@ -5,6 +5,7 @@ ad/
 demo/
 routes/
 rush-hour/
+roads/
 # Made by XcodeGen
 iphone/*.xcodeproj
 iphone/Info.plist

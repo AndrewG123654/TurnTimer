@@ -29,6 +29,11 @@ case "gpx": // turnsim gpx <route number> <file.gpx>: a made-up drive for playin
 case "voice": // turnsim voice: everything said on each saved route
     for r in load() { let e = TurnEngine(route: r); print("--", r.name); for f in Drive(r, Driver(), seed: 3).fixes { let i = e.update(f); if let s = i.say { print(String(format: "%5.0f m %4.0f s  ", i.meters, i.seconds), Words.aloud(s)) } } }
 case "check": Hard.options(); Checks.run(load())
+case "roads": // turnsim roads: saves real Apple routes of every shape into roads/
+    Task { @MainActor in await Stress.save(); exit(0) }
+    RunLoop.main.run(until: Date().addingTimeInterval(110)); print("timed out: run it again for the rest"); exit(1)
+case "read": Stress.read()
+case "stress": Stress.run(Array(CommandLine.arguments.dropFirst(2)))   // turnsim stress [seeds from] [to] [show]
 case "hard": Hard.run(load(), Array(CommandLine.arguments.dropFirst(2)))   // turnsim hard [seeds from] [seeds to]
 case "stops": Hard.stops(load(), Array(CommandLine.arguments.dropFirst(2)))   // turnsim stops [seeds from] [seeds to]
 case "commute": Hard.commute(load(), Array(CommandLine.arguments.dropFirst(2)))   // turnsim commute [seeds from] [seeds to]
