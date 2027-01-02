@@ -17,6 +17,7 @@ public struct StartScreen: View {
     }
     private var big: Bool { size.isAccessibilitySize }
 
+    @FocusState private var typing: Bool                         // the keyboard goes away once a place is picked
     public var body: some View {
         VStack(spacing: 0) {
             ScrollView { VStack(alignment: .leading, spacing: 0) {
@@ -66,7 +67,7 @@ public struct StartScreen: View {
     private var box: some View {
         HStack(spacing: 12) {
             if !big { Image(systemName: "magnifyingglass").font(type(22)).foregroundStyle(Color(white: 0.36)).accessibilityHidden(true) }
-            TextField("Place, address or maps link", text: $words, prompt: Text("Place or address").foregroundStyle(Color(white: 0.36))).font(type(24)).textFieldStyle(.plain).submitLabel(.search).onSubmit(find).autocorrectionDisabled().tint(.black)
+            TextField("Place, address or maps link", text: $words, prompt: Text("Place or address").foregroundStyle(Color(white: 0.36))).font(type(24)).textFieldStyle(.plain).submitLabel(.search).onSubmit(find).focused($typing).onChange(of: busy) { if busy { typing = false } }.autocorrectionDisabled().tint(.black)
             if !words.isEmpty { Button { words = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 24)).foregroundStyle(Color(white: 0.36)).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Clear").padding(.trailing, -8) }
         }.padding(.horizontal, 16).frame(minHeight: 60).foregroundStyle(.black).background(.white, in: .rect(cornerRadius: 8))
     }
