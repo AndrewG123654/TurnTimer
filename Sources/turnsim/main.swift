@@ -32,6 +32,9 @@ case "check": Hard.options(); Checks.run(load())
 case "roads": // turnsim roads: saves real Apple routes of every shape into roads/
     Task { @MainActor in await Stress.save(); exit(0) }
     RunLoop.main.run(until: Date().addingTimeInterval(110)); print("timed out: run it again for the rest"); exit(1)
+case "times":
+    Task { @MainActor in await Stress.times(Array(CommandLine.arguments.dropFirst(2))); exit(0) }
+    RunLoop.main.run(until: Date().addingTimeInterval(600)); print("timed out"); exit(1)
 case "read": Stress.read()
 case "stress": Stress.run(Array(CommandLine.arguments.dropFirst(2)))   // turnsim stress [seeds from] [to] [show]
 case "hard": Hard.run(load(), Array(CommandLine.arguments.dropFirst(2)))   // turnsim hard [seeds from] [seeds to]

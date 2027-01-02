@@ -49,6 +49,10 @@ public enum AppleRoute {
     @MainActor public static func time(_ r: Route, _ i: Int) async throws -> Double? {
         try await time(r, from: r.start(of: i), to: r.ends[i])
     }
+    /// Apple's own answer between two spots on the road, and how much longer its way is than ours. For tests.
+    @MainActor public static func plain(_ r: Route, from a: Double, to b: Double) async throws -> (ratio: Double, secs: Double) {
+        let e = try await ask(r.point(at: a), r.point(at: b)).calculateETA(); return (e.distance / (b - a), e.expectedTravelTime)
+    }
     @MainActor public static func time(_ r: Route, from a: Double, to b: Double, slack: Double = 0.15) async throws -> Double? {
         guard b - a > 150 else { return nil }
         let e = try await ask(r.point(at: a), r.point(at: b)).calculateETA()

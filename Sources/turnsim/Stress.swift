@@ -43,6 +43,21 @@ enum Stress {
             .map { var r = $0; for i in r.stretches.indices { r.stretches[i].kind = AppleRoute.kind(after: i == 0 ? "" : r.stretches[i - 1].instruction, meters: r.stretches[i].meters) }; return r }
     }
 
+    /// How often does Apple time a stretch the way we drive it? Asks for each stretch as the app does, and when that fails, with the ends nudged.
+    /// `turnsim times <first road> <last road>`: a few roads at a time, Apple allows about 50 questions a minute.
+    @MainActor static func times(_ a: [String]) async {
+        let roads = load(), from = a.first.flatMap(Int.init) ?? 0, to = min(roads.count - 1, a.dropFirst().first.flatMap(Int.init) ?? 3); guard from <= to else { return }
+        for q in from...to { let r = roads[q]; var sum = 0.0, missing = 0.0; print("--", r.name)
+            func ask(_ x: Double, _ y: Double) async -> (ratio: Double, secs: Double)? { try? await Task.sleep(for: .milliseconds(900)); return try? await AppleRoute.plain(r, from: x, to: y) }
+            for i in r.stretches.indices { let x = r.start(of: i), y = r.ends[i]; guard y - x > 150 else { missing += y - x; continue }
+                guard let t = await ask(x, y) else { print("  no answer"); continue }
+                if abs(t.ratio - 1) < 0.15 { sum += t.secs; continue }
+                missing += y - x; var more = ""
+                for (n, c) in [("end 30 m early", (x, y - 30)), ("start 30 m late", (x + 30, y)), ("both", (x + 30, y - 30)), ("end 30 m past", (x, min(r.length, y + 30)))] { if let u = await ask(c.0, c.1) { more += String(format: "  %@ %.2f", n, u.ratio) } }
+                print(String(format: "  FAIL %5.0f m ratio %.2f  after \"%@\" before \"%@\"%@", y - x, t.ratio, i == 0 ? "start" : r.stretches[i - 1].instruction, r.stretches[i].instruction, more)) }
+            print(String(format: "  timed %.1f min, %.1f mi with no time of %.1f", sum / 60, missing / 1609, r.length / 1609)) }
+    }
+
     /// How the app reads each of Apple's sentences.
     static func read() {
         for r in load() { print("--", r.name); for s in r.stretches { let m = Move(s.instruction)
