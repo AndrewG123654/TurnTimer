@@ -39,7 +39,8 @@ enum Stress {
     }
     static func load() -> [Route] {
         ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }.sorted { $0.path < $1.path }
-            .compactMap { try? JSONDecoder().decode(Route.self, from: Data(contentsOf: $0)) }
+            .compactMap { try? JSONDecoder().decode(Route.self, from: Data(contentsOf: $0)).untilParked() }
+            .map { var r = $0; for i in r.stretches.indices { r.stretches[i].kind = AppleRoute.kind(after: i == 0 ? "" : r.stretches[i - 1].instruction, meters: r.stretches[i].meters) }; return r }
     }
 
     /// How the app reads each of Apple's sentences.
@@ -72,10 +73,12 @@ enum Stress {
             // Straight past each turn: keep the direction held just before it.
             let w = World(r, .normal, seed: 7 + q), run = w.drive(1, seed: 3 + q)
             for i in r.stretches.indices.dropLast() { let end = r.ends[i], way = r.heading(at: max(0, end - 30), ahead: 20), bend = Route.turn(way, r.heading(at: end + 15, ahead: 40)); guard bend > 25, end - r.start(of: i) > 80 else { continue }
-                let e = TurnEngine(route: w.route), corner = r.point(at: end), v = r.stretches[i].kind == .freeway ? 25.0 : 12; var d = Dice(i + 5), t = 0.0, seen: Double?
+                let e = TurnEngine(route: w.route), corner = r.point(at: end), v = r.stretches[i].kind == .freeway ? 25.0 : 12; var d = Dice(i + 5), t = 0.0, seen: Double?, parked = false
                 for f in run.fixes { if run.truth[Int(f.time) - 1] >= end - 5 { t = f.time; break }; e.update(f) }
                 for n in 1...60 { var p = corner.moved(Double(n) * v, toward: way); p = p.moved(4 * abs(d.bell()), toward: 360 * d.unit())
-                    if e.update(Fix(time: t + Double(n), point: p, accuracy: 8, speed: v, course: (way + 6 * d.bell() + 720).truncatingRemainder(dividingBy: 360))).offRoute { seen = Double(n); break } }
+                    let i = e.update(Fix(time: t + Double(n), point: p, accuracy: 8, speed: v, course: (way + 6 * d.bell() + 720).truncatingRemainder(dividingBy: 360)))
+                    if i.arrived { parked = true }; if i.offRoute { seen = Double(n); break } }
+                if parked { continue }                                     // next door to the place: that counts as arriving
                 if let seen { s.noticed.append(seen); if show, seen > 12 { s.notes.append("missed turn noticed after \(Int(seen)) s: bend \(Int(bend)), \(r.stretches[i].instruction)") } } else { s.never += 1; s.notes.append("missed turn NEVER noticed: bend \(Int(bend)), \(r.stretches[i].instruction)") }
             }
             lock.lock(); all[q] = s; lock.unlock()

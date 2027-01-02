@@ -16,10 +16,14 @@ public enum AppleRoute {
     }
     /// Goes by the road you get on, not the one it leads toward. Turning a corner onto CA-1 is a street; merging onto CA-110 isn't.
     public static func isFreeway(_ s: String) -> Bool {
-        let road = s.replacingOccurrences(of: #"\stowards?\s.*"#, with: "", options: .regularExpression)
+        let kind = Move(s).kind; var road = s.replacingOccurrences(of: #"\stowards?\s.*"#, with: "", options: .regularExpression)
         func has(_ p: String) -> Bool { road.range(of: p, options: .regularExpression) != nil }
-        return has(#"\bI-\d+|\b(Fwy|Freeway)\b"#) || has(#"\b(US|CA|SR)-\d+"#) && (has(#"\b([Mm]erge|[Rr]amp|[Ee]xit)\b"#) || ![.left, .right, .uturn, .roundabout].contains(Move(s).kind))
+        if [.keepLeft, .keepRight].contains(kind), !has(#"\son(to)?\s"#) { road = s }              // "Keep left toward I-95 North" names nothing else
+        return has(#"\bIH?-\d+|\b(Fwy|Freeway|Expy|Expwy|Expressway|Thruway|Thwy|Turnpike|Tpke|Tollway)\b"#) || has(#"\b[Mm]erge\b"#) && !has(#"\b(St|Ave|Blvd|Rd|Ln|Pl|Street|Avenue|Boulevard|Road)\b"#)
+            || has(#"\b[A-Z]{2}-\d+"#) && ![.left, .right, .uturn, .roundabout, .arrive].contains(kind)
     }
+    /// What kind of road follows this instruction. The short ramps before a freeway aren't one yet.
+    public static func kind(after s: String, meters: Double) -> RoadKind { isFreeway(s) && meters > 800 ? .freeway : .street }
 
     /// The route right away. Stretch times start as a share of the trip; `time` gets the real ones.
     @MainActor public static func find(_ name: String, _ a: Point, _ b: Point) async throws -> Route { try await choices(name, a, b, all: false)[0] }
@@ -33,12 +37,12 @@ public enum AppleRoute {
         var out: [Stretch] = [], on = ""
         for s in r.steps where s.distance > 0 {
             out.append(Stretch(instruction: s.instructions.isEmpty ? "Arrive" : s.instructions, meters: s.distance, seconds: s.distance / r.distance * r.expectedTravelTime,
-                               kind: isFreeway(on) && s.distance > 800 ? .freeway : .street, guessed: true))
+                               kind: kind(after: on, meters: s.distance), guessed: true))
             on = s.instructions
         }
         let line = points(r.polyline)
         guard line.count > 1, !out.isEmpty else { throw MKError(.directionsNotFound) }
-        var made = Route(name: name, line: line, stretches: out); made.way = r.name; return made
+        var made = Route(name: name, line: line, stretches: out); made.way = r.name; return made.untilParked()
     }
 
     /// Apple's time for one stretch, or nil if it is tiny or Apple would drive it another way.

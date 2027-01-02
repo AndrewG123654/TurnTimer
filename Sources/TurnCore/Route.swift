@@ -68,6 +68,12 @@ public struct Route: Codable, Sendable {
         var r = Route(name: name, line: [p] + line, stretches: s); r.way = way; return r
     }
 
+    /// Ends where the car does. For some places Apple adds the walk from the parking lot, with turns of its own.
+    public func untilParked() -> Route {
+        guard let i = stretches.indices.dropLast().first(where: { stretches[$0].instruction.lowercased().hasPrefix("prepare to park") }), ends[i] > 1 else { return self }
+        var r = Route(name: name, line: line.indices.filter { along[$0] < ends[i] }.map { line[$0] } + [point(at: ends[i])], stretches: Array(stretches[...i])); r.way = way; return r
+    }
+
     public func start(of i: Int) -> Double { i == 0 ? 0 : ends[i-1] }
 
     public func point(at m: Double) -> Point {
