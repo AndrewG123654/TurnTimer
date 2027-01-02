@@ -210,7 +210,7 @@ enum Testing {
         }
         if f.time - kept > 60 || wasDone, !i.arrived { keep() }
         if let s = i.say, !quietly || (i.between && info?.note == nil && !onCall) { say(s) }
-        if i.arrived, !wasDone { if pretend == nil { Unfinished.saved = nil }; if !quietly { say("You have arrived") }; save(); rest() }      // GPS stays on until the trip is put away, or the phone may freeze the app with "Here" still showing
+        if i.arrived, !wasDone { if pretend == nil, !fake { Unfinished.saved = nil }; if !quietly { say("You have arrived") }; save(); rest() }      // GPS stays on until the trip is put away, or the phone may freeze the app with "Here" still showing
         if !i.offRoute { failed = false }
         if i.stretch != was.stretch, i.guessed { Task { [weak self] in await self?.timeThisTurn(e.route) } }        // don't wait for the next round of questions
         if i.stretch != was.stretch { save() }                     // so closing the app mid-drive loses nothing
