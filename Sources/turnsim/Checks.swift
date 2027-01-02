@@ -304,6 +304,9 @@ enum Checks {
         ok("roundabouts get their own arrow, not a freeway exit's", bent.isEmpty && Move("Turn left onto Rotary Dr").kind == .left, bent.joined(separator: "; "))
         do { let n = L.from(P(0, -200), seconds: 15), p = P(0, 0).moved(300, toward: 90)
             ok("a way that starts farther down the road joins up with the car", abs(n.length - 2200) < 1 && abs(n.ends[0] - 1200) < 1 && n.heading(at: 0, ahead: 60) < 1 && p.meters(to: P(300, 0)) < 1) }
+        // GPS cuts out on the way to the corner. At speed it still warns, once; waiting at a light it doesn't make things up.
+        func tunnel(_ v: Double, until: Int) -> [String] { let e = TurnEngine(route: L); for k in 1...50 { e.update(go(0, Double(k) * 14, k, 14)) }; e.update(go(0, 714, 51, v)); return (52...until).compactMap { e.blind(now: Double($0)) } }
+        ok("lost GPS before a turn: it still says the turn, once", tunnel(14, until: 110) == ["No GPS right now. Next, turn right"] && tunnel(14, until: 56).isEmpty && tunnel(0, until: 110).isEmpty)
         do { let n = Route(name: "x", line: [P(0, 0), P(0, 1000), P(300, 1000), P(300, 1100)], stretches: [.init(instruction: "Turn right onto A St", meters: 1000, seconds: 100, kind: .street), .init(instruction: "Prepare to park your car", meters: 300, seconds: 40, kind: .street), .init(instruction: "Take a left", meters: 100, seconds: 70, kind: .street)]).untilParked()
             ok("the trip ends at the parking lot, not on the walk from it", n.stretches.count == 2 && abs(n.length - 1300) < 1 && abs(n.ends[0] - 1000) < 1 && L.untilParked().stretches.count == L.stretches.count) }
         // After a missed turn: the new way, by distance, and not the same warning twice.

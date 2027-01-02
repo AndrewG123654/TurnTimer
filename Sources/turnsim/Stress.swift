@@ -72,8 +72,8 @@ enum Stress {
         DispatchQueue.concurrentPerform(iterations: roads.count) { q in let r = roads[q]; var s = Sum()
             for seed in from...to { for kind in [World.Kind.normal, .badGPS] {
                 let w = World(r, kind, seed: seed * 101 + q), run = w.drive([0.86, 0.95, 1.04, 1.14][(seed + q) % 4], seed: seed * 13 + q), e = TurnEngine(route: w.route); s.drives += 1
-                var spoke: Set<Int> = [], wrong = 0, place = 0, there = false
-                for f in run.fixes { let i = e.update(f); s.secs += 1; let truth = run.truth[Int(f.time) - 1], real = run.turns.firstIndex { $0 > f.time } ?? r.ends.count - 1
+                var spoke: Set<Int> = [], wrong = 0, place = 0, there = false, was = 0.0
+                for f in run.fixes { if was > 0, f.time - was > 1 { for n in 1..<Int(f.time - was) where e.blind(now: was + Double(n)) != nil { spoke.insert(e.info(now: was).stretch) } }; was = f.time; let i = e.update(f); s.secs += 1; let truth = run.truth[Int(f.time) - 1], real = run.turns.firstIndex { $0 > f.time } ?? r.ends.count - 1
                     if i.offRoute { s.off += 1; if s.notes.count < 6, show { s.notes.append("\(kind.rawValue) off route at \(Int(truth)) m, turn \(real), \(r.stretches[real].instruction)") } }
                     if i.arrived { there = true; if r.length - truth > 160 { s.unfinished += 1; s.notes.append("arrived \(Int(r.length - truth)) m early") }; break }
                     if i.say != nil, i.act { spoke.insert(i.stretch) }

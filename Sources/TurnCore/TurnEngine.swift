@@ -284,6 +284,15 @@ public final class TurnEngine {
         return info(now: fix.time)
     }
 
+    /// GPS went quiet on the way to a turn: a tunnel, tall buildings. Going by the last speed the turn is close, so say it once anyway. Call once a second.
+    public func blind(now: Double) -> String? {
+        guard let l = last, !arrived, !offRoute, begun, l.speed > 3, now - l.time > 4, now - l.time < 90 else { return nil }
+        let i = index, left = route.ends[i] - progress - l.speed * (now - l.time), t = route.stretches[i].instruction
+        guard left < l.speed * (l.speed > 20 ? 22 : 12), Move(t).kind != .arrive, spoken.insert("\(i)near").inserted else { return nil }
+        for k in ["far", "lane", "next"] { spoken.insert("\(i)\(k)") }; warnedAt = now
+        return "No GPS right now. Next, " + t.lowercasedFirst
+    }
+
     /// Call once a second as well, so the screen can fade when GPS stops.
     public func info(now: Double) -> TurnInfo {
         let i = index, s = route.stretches[i]

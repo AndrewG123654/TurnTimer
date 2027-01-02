@@ -318,7 +318,7 @@ enum Testing {
         fit()
         clock?.invalidate()
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { guard let self, let e = self.engine, self.pretend == nil else { return }; let i = e.info(now: self.now); self.spread(i, self.now); self.wrapUp(i) }   // fades if GPS stops
+            MainActor.assumeIsolated { guard let self, let e = self.engine, self.pretend == nil else { return }; let i = e.info(now: self.now); self.spread(i, self.now); if let s = e.blind(now: self.now), !self.quietly { self.say(s) }; self.wrapUp(i) }   // fades if GPS stops
         }
         // Real traffic times. First the next 20 stretches, then for the whole drive: the turn we're heading to and
         // the arrival time every minute, and the few turns after it every 3 minutes.
