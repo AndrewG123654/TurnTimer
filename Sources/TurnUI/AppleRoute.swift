@@ -47,15 +47,20 @@ public enum AppleRoute {
 
     /// Apple's time for one stretch, or nil if it is tiny or Apple would drive it another way.
     @MainActor public static func time(_ r: Route, _ i: Int) async throws -> Double? {
-        try await time(r, from: r.start(of: i), to: r.ends[i])
+        try await time(r, from: r.start(of: i), to: r.ends[i], nudge: true)
     }
     /// Apple's own answer between two spots on the road, and how much longer its way is than ours. For tests.
     @MainActor public static func plain(_ r: Route, from a: Double, to b: Double) async throws -> (ratio: Double, secs: Double) {
         let e = try await ask(r.point(at: a), r.point(at: b)).calculateETA(); return (e.distance / (b - a), e.expectedTravelTime)
     }
-    @MainActor public static func time(_ r: Route, from a: Double, to b: Double, slack: Double = 0.15) async throws -> Double? {
+    @MainActor public static func time(_ r: Route, from a: Double, to b: Double, slack: Double = 0.15, nudge: Bool = false) async throws -> Double? {
         guard b - a > 150 else { return nil }
-        let e = try await ask(r.point(at: a), r.point(at: b)).calculateETA()
-        return abs(e.distance / (b - a) - 1) < slack ? e.expectedTravelTime * (b - a) / e.distance : nil
+        // At a ramp or a split road, a corner can land on the wrong side and Apple goes the long way around. Moving one end a little fixed 3 of 5 of those.
+        for (x, y) in nudge && b - a > 300 ? nudges(a, b, length: r.length) : [(a, b)] {
+            let e = try await ask(r.point(at: x), r.point(at: y)).calculateETA()
+            if abs(e.distance / (y - x) - 1) < slack { return e.expectedTravelTime * (b - a) / e.distance }
+        }
+        return nil
     }
+    public static func nudges(_ a: Double, _ b: Double, length: Double) -> [(Double, Double)] { [(a, b), (a, b - 30), (a + 30, b)] + (b + 30 <= length ? [(a, b + 30)] : []) }
 }

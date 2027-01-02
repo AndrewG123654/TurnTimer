@@ -342,7 +342,7 @@ enum Testing {
     private func timeThisTurn(_ r: Route) async {
         guard let e = engine, let i = info, !i.offRoute, !i.arrived else { return }
         let at = e.progress, mine = leg
-        guard let t = try? await AppleRoute.time(r, from: at, to: r.ends[i.stretch]), !Task.isCancelled, mine == leg, e.info(now: now).stretch == i.stretch else { return }
+        guard let t = try? await AppleRoute.time(r, from: at, to: r.ends[i.stretch], nudge: true), !Task.isCancelled, mine == leg, e.info(now: now).stretch == i.stretch else { return }
         // On long stretches, also time just the next two minutes, so a jam far ahead isn't spread over the road here.
         let split = e.nearPoint, soon: Double? = if let split { try? await AppleRoute.time(r, from: at, to: split) } else { nil }
         guard !Task.isCancelled, mine == leg, e.info(now: now).stretch == i.stretch else { return }
