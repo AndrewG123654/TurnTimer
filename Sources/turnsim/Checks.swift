@@ -304,6 +304,14 @@ enum Checks {
         ok("roundabouts get their own arrow, not a freeway exit's", bent.isEmpty && Move("Turn left onto Rotary Dr").kind == .left, bent.joined(separator: "; "))
         do { let n = L.from(P(0, -200), seconds: 15), p = P(0, 0).moved(300, toward: 90)
             ok("a way that starts farther down the road joins up with the car", abs(n.length - 2200) < 1 && abs(n.ends[0] - 1200) < 1 && n.heading(at: 0, ahead: 60) < 1 && p.meters(to: P(300, 0)) < 1) }
+        // Apple never answers: give up on time, ask once more, and take that answer.
+        do { var late: Double?, second: Int?, tries = 0; let began = Date()
+            Task { @MainActor in
+                do { _ = try await AppleRoute.within(0.2) { try await Task.sleep(for: .seconds(60)); return 1 } } catch { late = Date().timeIntervalSince(began) }
+                second = try? await AppleRoute.patiently { tries += 1; let n = tries; return try await AppleRoute.within(0.2) { if n == 1 { await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in } }; return 7 } }
+            }
+            while second == nil, Date().timeIntervalSince(began) < 5 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            ok("when Apple never answers, the app gives up and asks again", (late ?? 9) < 1 && second == 7 && tries == 2) }
         // GPS cuts out on the way to the corner. At speed it still warns, once; waiting at a light it doesn't make things up.
         func tunnel(_ v: Double, until: Int) -> [String] { let e = TurnEngine(route: L); for k in 1...50 { e.update(go(0, Double(k) * 14, k, 14)) }; e.update(go(0, 714, 51, v)); return (52...until).compactMap { e.blind(now: Double($0)) } }
         ok("lost GPS before a turn: it still says the turn, once", tunnel(14, until: 110) == ["No GPS right now. Next, turn right"] && tunnel(14, until: 56).isEmpty && tunnel(0, until: 110).isEmpty)

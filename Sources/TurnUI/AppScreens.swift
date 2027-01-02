@@ -82,7 +82,7 @@ public struct RootScreen: View {
             let q = MKLocalSearch.Request(); q.naturalLanguageQuery = asked
             if let me { q.region = MKCoordinateRegion(center: .init(latitude: me.lat, longitude: me.lon), latitudinalMeters: 40_000, longitudinalMeters: 40_000) }
             do {
-                let found = try await AppleRoute.patiently { try await MKLocalSearch(request: q).start().mapItems }
+                let found = try await AppleRoute.patiently { try await AppleRoute.within(8) { try await MKLocalSearch(request: q).start().mapItems } }
                 guard !Task.isCancelled else { return }
                 places = Array(found.prefix(6)); searched = asked; looking = false
                 if places.isEmpty { drive.problem = "Nothing found. Try the full address." }

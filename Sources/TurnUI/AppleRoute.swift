@@ -27,9 +27,24 @@ public enum AppleRoute {
 
     /// The route right away. Stretch times start as a share of the trip; `time` gets the real ones.
     @MainActor public static func find(_ name: String, _ a: Point, _ b: Point) async throws -> Route { try await choices(name, a, b, all: false)[0] }
+    /// With a weak signal Apple may never answer, not even with an error. Waiting forever would freeze the search, or rerouting for
+    /// the rest of the drive, so after this long it counts as no answer. A late answer is thrown away.
+    @MainActor public static func within<T>(_ seconds: Double, _ ask: @escaping @MainActor () async throws -> T) async throws -> T {
+        let gate = Gate<T>()
+        let job = Task { @MainActor in do { gate.open(.success(try await ask())) } catch { gate.open(.failure(error)) } }
+        let limit = Task { @MainActor in try? await Task.sleep(for: .seconds(seconds)); guard !Task.isCancelled else { return }; job.cancel(); gate.open(.failure(URLError(.timedOut))) }
+        defer { limit.cancel() }
+        return try await gate.pass()
+    }
+    /// Lets the first answer through and ignores the rest.
+    @MainActor private final class Gate<T> {
+        private var waiting: CheckedContinuation<Void, Never>?, answer: Result<T, any Error>?
+        func open(_ r: Result<T, any Error>) { guard answer == nil else { return }; answer = r; waiting?.resume(); waiting = nil }
+        func pass() async throws -> T { if answer == nil { await withCheckedContinuation { waiting = $0 } }; return try answer!.get() }
+    }
     /// Asks Apple once more if the first try fails for a passing reason, such as a second without signal.
     /// "There's nothing there" and "you're asking too often" are real answers, so those go straight back.
-    @MainActor public static func patiently<T>(_ ask: () async throws -> T) async throws -> T {
+    @MainActor public static func patiently<T>(_ ask: @MainActor () async throws -> T) async throws -> T {
         do { return try await ask() } catch {
             let code = (error as? MKError)?.code
             guard code != .placemarkNotFound, code != .directionsNotFound, code != .loadingThrottled, !Task.isCancelled else { throw error }
@@ -38,7 +53,7 @@ public enum AppleRoute {
     }
     /// Up to three ways to go, Apple's favorite first.
     @MainActor public static func choices(_ name: String, _ a: Point, _ b: Point, all: Bool = true) async throws -> [Route] {
-        let found = try await ask(a, b, all: all).calculate().routes.prefix(3).compactMap { try? route(name, $0) }
+        let found = try await within(12) { try await ask(a, b, all: all).calculate() }.routes.prefix(3).compactMap { try? route(name, $0) }
         guard !found.isEmpty else { throw MKError(.directionsNotFound) }
         return found
     }
@@ -60,13 +75,13 @@ public enum AppleRoute {
     }
     /// Apple's own answer between two spots on the road, and how much longer its way is than ours. For tests.
     @MainActor public static func plain(_ r: Route, from a: Double, to b: Double) async throws -> (ratio: Double, secs: Double) {
-        let e = try await ask(r.point(at: a), r.point(at: b)).calculateETA(); return (e.distance / (b - a), e.expectedTravelTime)
+        let e = try await within(10) { try await ask(r.point(at: a), r.point(at: b)).calculateETA() }; return (e.distance / (b - a), e.expectedTravelTime)
     }
     @MainActor public static func time(_ r: Route, from a: Double, to b: Double, slack: Double = 0.15, nudge: Bool = false) async throws -> Double? {
         guard b - a > 150 else { return nil }
         // At a ramp or a split road, a corner can land on the wrong side and Apple goes the long way around. Moving one end a little fixed 3 of 5 of those.
         for (x, y) in nudge && b - a > 300 ? nudges(a, b, length: r.length) : [(a, b)] {
-            let e = try await ask(r.point(at: x), r.point(at: y)).calculateETA()
+            let e = try await within(10) { try await ask(r.point(at: x), r.point(at: y)).calculateETA() }
             if abs(e.distance / (y - x) - 1) < slack { return e.expectedTravelTime * (b - a) / e.distance }
         }
         return nil

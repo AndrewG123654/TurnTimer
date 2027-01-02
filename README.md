@@ -90,7 +90,7 @@ Code: `TurnCore` counts, `TurnUI` is the screens, map and GPS, `TurnTimerApp` st
 - GPS lost before a turn: the turn is still said once, going by the last speed.
 - Hairpins: after lost GPS the way the car faces picks the right side.
 - A stretch Apple times the long way around is asked again with one end moved 30 m.
-- Search and the first route try once more before showing an error.
+- Every question to Apple has a time limit (8 to 12 s). Before, one that was never answered froze the search, and could have stopped rerouting for the rest of a drive. The robot caught it Jan 2. Search and the first route also try once more before showing an error.
 
 Simulated, runs 1 to 4: 0 wrong turns, 0 wrong places, every missed turn noticed (5.5 s on average), and 10 of 1,392 turns with no warning, all with bad GPS.
 

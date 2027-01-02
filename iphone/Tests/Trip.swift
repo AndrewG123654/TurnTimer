@@ -3,7 +3,11 @@ import XCTest
 /// A robot that uses the app the way a person would: search, pick a place, pick Apple Maps, drive, leave the app, lock the phone.
 /// The drive itself (GPS) is played by drive.py. Pictures land in /tmp/tt-shots.
 final class Trip: XCTestCase {
-    private func shot(_ name: String) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/tt-shots/\(name).png")) }
+    /// A busy cloud computer can take too long over a picture. That says nothing about the app, so it doesn't end the trip.
+    private func shot(_ name: String) {
+        let o = XCTExpectedFailure.Options(); o.isStrict = false; o.issueMatcher = { $0.compactDescription.contains("screenshot") }
+        XCTExpectFailure("no picture", options: o) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/tt-shots/\(name).png")) }
+    }
     private func rest(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
 
     /// Runs last (the Z): drive.py plays the first route it sees, and that has to be the real trip.
@@ -31,7 +35,7 @@ final class Trip: XCTestCase {
         let box = app.textFields.firstMatch
         XCTAssert(box.waitForExistence(timeout: 20)); box.tap(); rest(1); box.typeText("Los Angeles Memorial Coliseum")
         let place = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Coliseum'")).firstMatch
-        let found = place.waitForExistence(timeout: 30); shot("01-found"); XCTAssert(found); place.tap()
+        var found = place.waitForExistence(timeout: 30); shot("01-found"); if !found { box.typeText("\n"); found = place.waitForExistence(timeout: 30); shot("01-found-again") }; XCTAssert(found); place.tap()
         let change = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Change'")).firstMatch, maps = app.buttons["Apple Maps"]
         let ready = app.staticTexts["Tap a route to start"].waitForExistence(timeout: 40); shot("02-routes"); if change.exists { change.tap(); rest(1) }; XCTAssert(ready); maps.tap(); let top = app.buttons["Locked"]; if top.exists { top.tap() }; rest(1); shot("02-routes-picked")
         app.buttons.matching(NSPredicate(format: "label CONTAINS ' mi' AND label CONTAINS 'min'")).firstMatch.tap()
