@@ -8,6 +8,8 @@ public struct Point: Codable, Equatable, Sendable {
         ((p.lon - lon) * 111_320 * cos(lat * .pi / 180), (p.lat - lat) * 110_540)
     }
     public func meters(to p: Point) -> Double { let o = offset(to: p); return hypot(o.x, o.y) }
+    /// The spot this many meters away in that direction, in degrees from north.
+    public func moved(_ m: Double, toward d: Double) -> Point { Point(lat + m * cos(d * .pi / 180) / 110_540, lon + m * sin(d * .pi / 180) / (111_320 * cos(lat * .pi / 180))) }
 }
 
 public enum RoadKind: String, Codable, Sendable { case freeway, street }
@@ -58,6 +60,12 @@ public struct Route: Codable, Sendable {
     public func encode(to encoder: Encoder) throws {
         enum Keys: CodingKey { case name, line, stretches }
         var c = encoder.container(keyedBy: Keys.self); try c.encode(name, forKey: .name); try c.encode(line, forKey: .line); try c.encode(stretches, forKey: .stretches)
+    }
+
+    /// The same way, starting a little earlier, from a car that hasn't reached its first point yet.
+    public func from(_ p: Point, seconds: Double) -> Route {
+        var s = stretches; s[0].meters += p.meters(to: line[0]); s[0].seconds += seconds
+        var r = Route(name: name, line: [p] + line, stretches: s); r.way = way; return r
     }
 
     public func start(of i: Int) -> Double { i == 0 ? 0 : ends[i-1] }

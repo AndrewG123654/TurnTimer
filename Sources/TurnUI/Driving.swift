@@ -98,6 +98,7 @@ enum Testing {
     #else
     private let onCall = false
     #endif
+    private var speed = 0.0, leg = 0                               // `leg` numbers each route, so an answer about the last one isn't used on this one
     private var lastSearch = Date.distantPast, waiting = false, asked = 0, splits: [Double] = [], log: TripLog?, failed = false, resting: (at: Point, since: Double)?, arrivedAt: Double?   // `asked` numbers each search, so late answers to old ones are ignored
 
     public override init() {
@@ -105,6 +106,7 @@ enum Testing {
         gps.delegate = self; gps.desiredAccuracy = kCLLocationAccuracyBestForNavigation; gps.activityType = .automotiveNavigation; voice.delegate = self
         float.change = { [weak self] in guard let self, !self.onCall, self.now > self.hushed + 2 else { return }; self.sign = self.sign == .big ? .small : .big }
         #if os(iOS)
+        calls.setDelegate(self, queue: nil)
         // Something took the sound: a call, Siri, an alarm. The floating sign needs its own back, even if nobody says it's over.
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             let over = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue
@@ -194,8 +196,8 @@ enum Testing {
     }
 
     private func take(_ f: Fix) {
-        guard f.accuracy <= 65 else { return }
-        here = f.point; if f.course >= 0, f.speed > 2 { course = f.course }
+        guard f.accuracy <= 65 else { engine?.update(f); return }     // too rough to use, but the sign should know
+        here = f.point; if f.course >= 0, f.speed > 2 { course = f.course }; speed = f.speed
         if waiting { waiting = false; search(from: f.point) }
         guard let e = engine else { return }
         let wasDone = e.info(now: f.time).arrived, was = e.info(now: f.time), i = e.update(f); spread(i, f.time); if !wasDone { log?.add(f) }
@@ -203,6 +205,7 @@ enum Testing {
         if let s = i.say, !quietly || (i.between && info?.note == nil && !onCall) { say(s) }
         if i.arrived, !wasDone { if pretend == nil { Unfinished.saved = nil }; if !quietly { say("You have arrived") }; save(); rest() }      // GPS stays on until the trip is put away, or the phone may freeze the app with "Here" still showing
         if !i.offRoute { failed = false }
+        if i.stretch != was.stretch, i.guessed { Task { [weak self] in await self?.timeThisTurn(e.route) } }        // don't wait for the next round of questions
         if i.stretch != was.stretch { save() }                     // so closing the app mid-drive loses nothing
         if i.offRoute, !was.offRoute, pretend == nil { splits = splits.filter { f.time - $0 < 300 } + [f.time] }
         // Already on one of the other ways? Change to it at once, without asking Apple.
@@ -227,9 +230,9 @@ enum Testing {
                     if let w = same { same = nil; choose(choices.firstIndex { $0.way == w } ?? 0, back: true) }
                 } else {
                     // Of the ways from here, take the one that goes the way you're already driving.
-                    let all = try await AppleRoute.choices(g.name, p, g.point)
+                    let all = try await onward(g.name, p, g.point)
                     guard asked == mine, info?.offRoute == true else { return }        // back on the road before Apple answered: keep the good route
-                    let n = all.firstIndex { r in course.map { Route.turn($0, r.heading(at: 0, ahead: 60)) < 60 } ?? true } ?? 0
+                    let n = all.firstIndex(where: agrees) ?? 0
                     failed = false; spares = all; spares.remove(at: n); begin(all[n], again: true); if let e = engine { tell(e) }
                 }
             } catch {
@@ -238,6 +241,17 @@ enum Testing {
                 if engine != nil { failed = !busyThere } else { gps.stopUpdatingLocation(); goal = nil; problem = busyThere ? "Apple Maps is busy. Try again in a minute." : "Apple Maps couldn't find a route. Check your signal and try again." }
             }
         }
+    }
+
+    /// Starts the way the car is already going.
+    private func agrees(_ r: Route) -> Bool { course.map { Route.turn($0, r.heading(at: 0, ahead: 60)) < 60 } ?? true }
+    /// Apple isn't told which way you're driving, so its new way can start behind you. Then ask once more, from a little farther down your road.
+    private func onward(_ name: String, _ p: Point, _ to: Point) async throws -> [Route] {
+        let all = try await AppleRoute.choices(name, p, to)
+        guard let c = course, speed > 6, !all.contains(where: agrees) else { return all }
+        let m = max(150, speed * 12), v = speed
+        let more = ((try? await AppleRoute.choices(name, p.moved(m, toward: c), to)) ?? []).filter { agrees($0) && $0.line[0].meters(to: p) < m * 1.5 }.map { $0.from(p, seconds: m / v) }
+        return more.isEmpty ? all : more
     }
 
     /// After a missed turn, say what's next on the new way. Another maps app says its own.
@@ -280,11 +294,12 @@ enum Testing {
         } }
     }
     private func begin(_ r: Route, again: Bool = false, at: Double = 0) {
+        leg += 1
         Testing.route(r, again: again)
         if engine == nil { float.started = false }; float.on = true
         if let e = engine { e.replace(route: r, at: at) } else { let l = Self.saved(); engine = TurnEngine(route: r, learner: l); log = pretend == nil ? TripLog(at: now, learner: l) : nil }
         log?.add(route: r, at: now, from: at)
-        engine!.tellsNext = tellsNext; engine!.otherMap = quietly
+        engine!.tellsNext = tellsNext; engine!.otherMap = quietly; engine!.goal = pretend == nil ? goal?.point : nil
         keep()
         #if os(iOS)
         Phone.awake(true)
@@ -319,11 +334,11 @@ enum Testing {
     /// Asks Apple how long it is from here to the next turn.
     private func timeThisTurn(_ r: Route) async {
         guard let e = engine, let i = info, !i.offRoute, !i.arrived else { return }
-        let at = e.progress
-        guard let t = try? await AppleRoute.time(r, from: at, to: r.ends[i.stretch]), !Task.isCancelled, e.info(now: now).stretch == i.stretch else { return }
+        let at = e.progress, mine = leg
+        guard let t = try? await AppleRoute.time(r, from: at, to: r.ends[i.stretch]), !Task.isCancelled, mine == leg, e.info(now: now).stretch == i.stretch else { return }
         // On long stretches, also time just the next two minutes, so a jam far ahead isn't spread over the road here.
         let split = e.nearPoint, soon: Double? = if let split { try? await AppleRoute.time(r, from: at, to: split) } else { nil }
-        guard !Task.isCancelled, e.info(now: now).stretch == i.stretch else { return }
+        guard !Task.isCancelled, mine == leg, e.info(now: now).stretch == i.stretch else { return }
         let near = split.flatMap { s in soon.map { (to: s, seconds: $0) } }
         e.refreshCurrent(from: at, seconds: t, near: near); log?.add(from: at, seconds: t, near: near, now: now)
     }
@@ -335,7 +350,8 @@ enum Testing {
         if resting == nil || resting!.at.meters(to: h) > 60 { resting = (h, t); return }
         // Parked at the end of the route counts as there after 5 minutes. Anywhere else only after 20: it could be a jam, or a line for parking.
         let there = h.meters(to: g.point) < 400 && i.stretch == (engine?.route.stretches.count ?? 0) - 1 && i.meters < 150
-        if t - resting!.since > (there ? 300 : 1200) { stop() }
+        // Parked well off the route, it's neither.
+        if t - resting!.since > (there ? 300 : i.offRoute ? 600 : 1200) { stop() }
     }
     private func freshen(_ r: Route, _ i: Int) async -> Bool {
         guard let e = engine, !Task.isCancelled else { return false }
@@ -392,3 +408,13 @@ enum Testing {
         }
     }
 }
+
+#if os(iOS)
+/// A call just ended: the floating sign needs its sound back, and nobody else promises to say so.
+extension Driving: @preconcurrency CXCallObserverDelegate {
+    public func callObserver(_ o: CXCallObserver, callChanged c: CXCall) {
+        hushed = now; guard c.hasEnded else { return }
+        Testing.note("call over"); Task { [weak self] in try? await Task.sleep(for: .seconds(1)); self?.regain() }
+    }
+}
+#endif

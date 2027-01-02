@@ -12,7 +12,7 @@ struct PillLead: View {
     }
     var body: some View {
         if let icon { Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white) }
-        else { Arrow(Move(t.instruction).kind, height: 23).foregroundStyle(t.stale ? Look.quiet : TurnScreen<EmptyView>.signals(t) ? Look.yellow : .white) }
+        else { Arrow(Move(t.instruction), height: 23).foregroundStyle(t.stale ? Look.quiet : TurnScreen<EmptyView>.signals(t) ? Look.yellow : .white) }
     }
 }
 struct PillTime: View {

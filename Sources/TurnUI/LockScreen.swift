@@ -21,7 +21,15 @@ public struct TripActivity: ActivityAttributes {
     private var trip: Activity<TripActivity>?, shown = "", sent = 0.0
     /// Cleared from the lock screen, switched off in Settings or ended by the phone all count as off. "Stale" is only a gap in updates.
     var on: Bool { trip.map { $0.activityState == .active || $0.activityState == .stale } ?? false }
-    init() { for old in Activity<TripActivity>.activities { Task { await old.end(nil, dismissalPolicy: .immediate) } } }     // left over if the app was closed mid-drive
+    init() {
+        for old in Activity<TripActivity>.activities { Task { await old.end(nil, dismissalPolicy: .immediate) } }               // left over if the phone closed the app mid-drive
+        // Swiped away: take the countdown along. The app is gone the moment this returns, so wait for it, but not for long.
+        NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+            let done = DispatchSemaphore(value: 0)
+            Task.detached { for a in Activity<TripActivity>.activities { await a.end(nil, dismissalPolicy: .immediate) }; done.signal() }
+            _ = done.wait(timeout: .now() + 2)
+        }
+    }
     func start(_ place: String, _ t: TurnInfo) {
         if !on { trip = nil; shown = "" }
         guard trip == nil, ActivityAuthorizationInfo().areActivitiesEnabled else { return }

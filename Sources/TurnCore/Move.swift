@@ -2,9 +2,10 @@ import Foundation
 
 /// Apple's sentence, taken apart: "Take exit 24B onto Hill Street toward Dodger Stadium" -> exit right, 24B, Hill Street.
 public struct Move: Equatable, Sendable {
-    public enum Kind: String, Sendable { case left, right, slightLeft, slightRight, keepLeft, keepRight, exitLeft, exitRight, uturn, straight, arrive }
+    public enum Kind: String, Sendable { case left, right, slightLeft, slightRight, keepLeft, keepRight, exitLeft, exitRight, uturn, straight, arrive, roundabout }
     public struct Shield: Equatable, Sendable { public var system: String, number: String }   // "I", "105"
     public var kind: Kind, title: String, exit: String?, shield: Shield?
+    public var around: Int?                                      // which way out of a roundabout, counting from 1
 
     public init(_ sentence: String) {
         func find(_ pattern: String, in s: String) -> [String]? {
@@ -15,14 +16,21 @@ public struct Move: Equatable, Sendable {
         let head = sentence.lowercased().replacingOccurrences(of: #"\s(onto|towards?|at|for|on(?! the (left|right)\b))\s.*"#, with: "", options: .regularExpression)
         func has(_ w: String) -> Bool { head.range(of: "\\b\(w)\\b", options: .regularExpression) != nil }
         let left = has("left")
-        if has("u-turn") { kind = .uturn }
+        let plain = sentence.lowercased().replacingOccurrences(of: #"\s(onto|towards?)\s.*"#, with: "", options: .regularExpression)
+        let circle = plain.range(of: #"\b(roundabout|traffic circle|rotary)\b"#, options: .regularExpression) != nil
+        if circle {
+            kind = .roundabout
+            let words = ["first", "second", "third", "fourth", "fifth", "sixth"]
+            if let w = find(#"\b(first|second|third|fourth|fifth|sixth|\d(?=st|nd|rd|th))\w* exit\b"#, in: plain)?.first { around = Int(w) ?? words.firstIndex(of: w).map { $0 + 1 } }
+            else if let n = find(#"\bexit (\d)\b"#, in: plain)?.first { around = Int(n) }
+        } else if has("u-turn") { kind = .uturn }
         else if has("exit") || has("ramp") { kind = left ? .exitLeft : .exitRight }
         else if has("keep") || has("bear") || has("stay") { kind = left ? .keepLeft : has("right") ? .keepRight : .straight }
         else if has("slight") { kind = left ? .slightLeft : .slightRight }
         else if left { kind = .left } else if has("right") { kind = .right }
         else { kind = has("park") || has("arrive") || has("destination") ? .arrive : .straight }
 
-        exit = find(#"\bexit (\d+[A-Z]?)\b"#, in: sentence)?.first
+        exit = circle ? nil : find(#"\bexit (\d+[A-Z]?)\b"#, in: sentence)?.first
         let road = find(#"\s(?:onto|on(?! the (?:left|right)\b))\s+(.+?)(?:\s+towards?\s.*)?$"#, in: sentence)?.first
         let toward = find(#"\stowards?\s+([^,]+)"#, in: sentence)?.first
         shield = nil
@@ -40,6 +48,8 @@ public struct Move: Equatable, Sendable {
         case .keepLeft: "Keep left"; case .keepRight: "Keep right"
         case .exitLeft: "Exit left"; case .exitRight: "Take the exit"
         case .uturn: "Make a U-turn"; case .straight: "Continue"; case .arrive: "Arrive"
+        case .roundabout: around.map { "Take the \(Self.order($0)) exit" } ?? "Enter the roundabout"
         }
     }
+    private static func order(_ n: Int) -> String { ["first", "second", "third", "fourth", "fifth", "sixth"].indices.contains(n - 1) ? ["first", "second", "third", "fourth", "fifth", "sixth"][n - 1] : "\(n)th" }
 }

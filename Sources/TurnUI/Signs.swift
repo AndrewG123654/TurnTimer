@@ -4,7 +4,9 @@ import TurnCore
 /// The arrow for a move. The road you leave is faint, the way you go is solid. Drawn on a 100-point grid, one line weight.
 struct Arrow: View {
     let kind: Move.Kind, height: Double
+    var around: Int? = nil                                       // which way out of a roundabout, written inside it
     init(_ kind: Move.Kind, height: Double) { self.kind = kind; self.height = height }
+    init(_ m: Move, height: Double) { kind = m.kind; around = m.around; self.height = height }
 
     private static func p(_ x: Double, _ y: Double) -> CGPoint { .init(x: x, y: y) }
     private static func road(_ make: (inout Path) -> Void) -> Path { var a = Path(); make(&a); return a.strokedPath(.init(lineWidth: 16, lineCap: .butt, lineJoin: .round)) }
@@ -27,6 +29,9 @@ struct Arrow: View {
                     [road { $0.move(to: p(24, 96)); $0.addLine(to: p(24, 5)) }])
         case .uturn:
             return ([road { $0.move(to: p(74, 96)); $0.addLine(to: p(74, 40)); $0.addArc(center: p(51, 40), radius: 23, startAngle: .degrees(0), endAngle: .degrees(180), clockwise: true); $0.addLine(to: p(28, 62)) }, head(28, 60, 180)], [])
+        case .roundabout:                                        // in at the bottom, then around the way American traffic goes
+            return ([road { $0.move(to: p(50, 97)); $0.addLine(to: p(50, 70)) }, road { $0.addArc(center: p(50, 40), radius: 32, startAngle: .degrees(90), endAngle: .degrees(215), clockwise: true) }, head(21, 30, 205)],
+                    [road { $0.addArc(center: p(50, 40), radius: 32, startAngle: .degrees(90), endAngle: .degrees(190), clockwise: false) }])
         case .straight: return ([road { $0.move(to: p(50, 96)); $0.addLine(to: p(50, 36)) }, head(50, 36, 0)], [])
         case .arrive:
             var pin = Path(); pin.addArc(center: p(50, 37), radius: 30, startAngle: .degrees(150), endAngle: .degrees(30), clockwise: false); pin.addLine(to: p(50, 96)); pin.closeSubpath()
@@ -42,6 +47,7 @@ struct Arrow: View {
         ZStack {
             d.faint.reduce(Path()) { $0.union($1) }.subtracting(solid).applying(place).opacity(0.34)
             solid.applying(place)
+            if let n = around { Text("\(n)").font(Look.din(height * 0.46)).position(x: (50 - box.minX) * k, y: 40 * k) }
         }.frame(width: box.width * k, height: height)
     }
 }

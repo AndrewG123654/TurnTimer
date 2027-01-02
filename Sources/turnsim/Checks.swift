@@ -263,6 +263,34 @@ enum Checks {
         // Another maps app may know a different turn, so over it our voice gives the time and never a road or a direction.
         var over: [String] = []; for q in routes { let e = TurnEngine(route: q); e.otherMap = true; for f in Drive(q, me, seed: 3).fixes { let i = e.update(f); if i.between, let s = i.say { over.append(s) } } }
         ok("over another maps app the voice says only the time", over.count > 3 && over.allSatisfy { $0.hasPrefix("Next turn in ") || $0.hasPrefix("You\u{2019}ll arrive in ") }, "(\(over.count) said)")
+        // From the Jan 1 reviews. A big place: turning in to park 120 m early is arriving; the same wander mid-route is a wrong turn.
+        func wander(_ at: Double, _ v: Double, goal: Point? = nil, far: Double = 200) -> TurnInfo { let e = TurnEngine(route: L); e.goal = goal; var t = 0, i = e.info(now: 0), y = 0.0
+            func step(_ x: Double, _ y: Double, _ v: Double, _ c: Double) { t += 1; var f = go(x, y, t, v); f.course = c; i = e.update(f) }
+            while y < min(at, 1000) { y += 12; step(0, min(y, 1000), 12, 0) }; var x = 0.0; while x < at - 1000 { x += 12; step(x, 1000, 12, 90) }
+            var s = 0.0; while s < far { s += v; step(max(0, at - 1000), min(at, 1000) + s, v, 0) }; return i }
+        ok("turning in to park near the end is arriving", wander(1880, 6).arrived && wander(1700, 6, goal: P(750, 1100)).arrived)
+        ok("the same turn far from the place is still a wrong turn", wander(1500, 6).offRoute && !wander(1500, 6).arrived && wander(1880, 25, far: 300).offRoute)
+        do { let e = TurnEngine(route: L); e.goal = P(700, 1300); var i = e.info(now: 0), t = 0
+            for k in 1...40 { t += 1; var f = go(0, Double(k) * 12, t, 12); f.course = 0; i = e.update(f) }
+            for k in 1...60 { t += 1; var f = go(Double(k) * 12, 480 + Double(k) * 13, t, 15); f.course = 45; i = e.update(f) }; let off = i.offRoute
+            for _ in 0..<3 { t += 1; i = e.update(go(710, 1290, t, 2)) }; ok("came in another way: stopping at the door is arriving", off && i.arrived && !i.offRoute) }
+        // A parking lot 150 m deep before the first road. Then the same spot at driving speed, which is a wrong turn.
+        func lot(_ v: Double) -> (off: Bool, ends: TurnInfo) { let e = TurnEngine(route: L); var t = 0, off = false, i = e.info(now: 0)
+            func step(_ x: Double, _ y: Double, _ v: Double, _ c: Double) { t += 1; var f = go(x, y, t, v); f.course = c; i = e.update(f); off = off || i.offRoute }
+            var x = -150.0; while x > -220 { x -= v; step(x, -60, v, 270) }; while x < 0 { x += v; step(x, -60, v, 90) }; var y = -60.0; while y < 600 { y += 10; step(0, y, 10, 0) }; return (off, i) }
+        let slowLot = lot(5), fast = lot(14)
+        ok("finding the way out of a parking lot isn't a wrong turn", !slowLot.off && abs(slowLot.ends.meters - 400) < 15 && !slowLot.ends.stale && fast.off, "(\(Int(slowLot.ends.meters)) m left of 400)")
+        // Into a garage right after a stop: rough GPS keeps coming, and the old number may not stay up. Parked with rough GPS, it may.
+        func garage(_ v: Double) -> Bool { let e = TurnEngine(route: L); for k in 1...20 { e.update(go(0, Double(k) * 12, k, 12)) }; for k in 21...25 { e.update(go(0, 240, k, 0)) }
+            for k in 26...34 { var f = go(0, 250, k, v); f.accuracy = 120; e.update(f) }; return e.info(now: 34).stale }
+        ok("a number never freezes going into a garage", garage(5) && garage(-1) && !garage(0))
+        let fw: [(String, Bool)] = [("Turn right onto Venice Blvd toward I-405", false), ("Turn left onto CA-1 N", false), ("Merge onto CA-110 N", true), ("Turn right to merge onto US-101 N", true), ("Take the exit onto I-10 W toward Santa Monica", true), ("Keep left on CA-110 N toward I-5 North", true), ("Turn right onto I-10 E", true), ("Turn left onto W 3rd St", false)]
+        ok("only real freeways teach the freeway habit", fw.allSatisfy { AppleRoute.isFreeway($0.0) == $0.1 }, fw.filter { AppleRoute.isFreeway($0.0) != $0.1 }.map(\.0).joined(separator: "; "))
+        let rings: [(String, Int?, String, String)] = [("At the roundabout, take the second exit onto Main St", 2, "Main St", "Take the second exit"), ("Take the 3rd exit at the roundabout", 3, "Take the third exit", "Take the third exit"), ("Enter the roundabout", nil, "Enter the roundabout", "Enter the roundabout"), ("At the traffic circle, take the 1st exit toward Downtown", 1, "Downtown", "Take the first exit"), ("At the roundabout, take exit 2 onto Oak Ave", 2, "Oak Ave", "Take the second exit")]
+        let bent = rings.filter { q in let m = Move(q.0); return m.kind != .roundabout || m.around != q.1 || m.title != q.2 || m.action != q.3 || m.exit != nil }.map(\.0)
+        ok("roundabouts get their own arrow, not a freeway exit's", bent.isEmpty && Move("Turn left onto Rotary Dr").kind == .left, bent.joined(separator: "; "))
+        do { let n = L.from(P(0, -200), seconds: 15), p = P(0, 0).moved(300, toward: 90)
+            ok("a way that starts farther down the road joins up with the car", abs(n.length - 2200) < 1 && abs(n.ends[0] - 1200) < 1 && n.heading(at: 0, ahead: 60) < 1 && p.meters(to: P(300, 0)) < 1) }
         // After a missed turn: the new way, by distance, and not the same warning twice.
         let e14 = TurnEngine(route: r); e14.replace(route: r); let first = e14.announce() ?? "", far14 = e14.info(now: 0).meters
         ok("after a missed turn it says the new way", first.hasPrefix("New route. ") && first.contains("onto") == r.stretches[0].instruction.contains("onto") && (far14 < 76 || first.contains("In ")), first)

@@ -140,7 +140,7 @@ struct TurnRow: View {
     let move: Move, hot: Bool
     var body: some View {
         HStack(spacing: 14) {
-            Arrow(move.kind, height: 60)
+            Arrow(move, height: 60)
             GeometryReader { g in words(g.size.width).frame(width: g.size.width, height: g.size.height, alignment: .leading) }
         }
     }
@@ -179,7 +179,7 @@ struct NextRow: View {
         let pick = [(true, true, 25.0), (false, true, 25), (false, true, 22), (false, false, 25)].first { fits($0.0, $0.1, $0.2) } ?? (false, false, 22)
         return HStack(spacing: 9) {
             if pick.0 { Text("then").foregroundStyle(Look.quiet) }
-            Arrow(m.kind, height: 28); if let s = m.shield { ShieldSign(s: s, height: 30) }; Text(m.title)
+            Arrow(m, height: 28); if let s = m.shield { ShieldSign(s: s, height: 30) }; Text(m.title)
             Spacer(minLength: 4); if pick.1, let gap { Text(gap).foregroundStyle(Look.quiet) }
         }.font(Look.din(pick.2)).lineLimit(1)
     }
@@ -215,7 +215,7 @@ public struct FloatCard: View {
     /// Arrow and time. Nothing else.
     private var short: some View {
         let arrow = low ? 42.0 : 78, tall = low ? 54.0 : 104
-        return HStack(spacing: 6) { Arrow(move.kind, height: arrow); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(low ? 30 : 40)).fixedSize() } else { number(tall, unit: low ? 27 : tall * 0.39, room: size.width - arrow - 30) } }.lineLimit(1).padding(.horizontal, 10).frame(height: size.height - (low ? 6 : 8))     // or tall letters push the sign out of its window
+        return HStack(spacing: 6) { Arrow(move, height: arrow); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(low ? 30 : 40)).fixedSize() } else { number(tall, unit: low ? 27 : tall * 0.39, room: size.width - arrow - 30) } }.lineLimit(1).padding(.horizontal, 10).frame(height: size.height - (low ? 6 : 8))     // or tall letters push the sign out of its window
     }
     private func number(_ tall: Double = 82, unit: Double = 32, room: Double = 160) -> some View {
         // Sizes are worked out, not left to shrink, so the number and its unit stay in proportion.
@@ -224,9 +224,9 @@ public struct FloatCard: View {
     }
     private var bare: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) { Arrow(move.kind, height: 54); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(44)) } else { number() } }.frame(height: 80)
+            HStack(spacing: 8) { Arrow(move, height: 54); Spacer(minLength: 0); if t.stale { Text("No GPS").font(Look.din(44)) } else { number() } }.frame(height: 80)
             HStack(spacing: 8) {
-                if hot, let n = t.then { Text("then").font(Look.din(30)); Arrow(Move(n).kind, height: 34) } else if let s = move.shield { ShieldSign(s: s, height: 36) }
+                if hot, let n = t.then { Text("then").font(Look.din(30)); Arrow(Move(n), height: 34) } else if let s = move.shield { ShieldSign(s: s, height: 36) }
                 Spacer(minLength: 0); Text(t.stale ? "last \(far)" : far).font(Look.din(t.stale ? 30 : 38)).foregroundStyle(t.stale ? AnyShapeStyle(Look.quiet) : AnyShapeStyle(.foreground))
             }.frame(height: 44)
         }.lineLimit(1).padding(.horizontal, 10)
@@ -234,13 +234,13 @@ public struct FloatCard: View {
     /// The same three things in a wider, lower sign.
     private var row: some View {
         HStack(spacing: 8) {
-            Arrow(move.kind, height: 72); Spacer(minLength: 0)
+            Arrow(move, height: 72); Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 0) {
                 Group { if t.stale { Text("No GPS").font(Look.din(40)) } else { number(68, unit: 29) } }.frame(height: 56)
                 HStack(spacing: 7) {
                     if let s = move.shield, !hot || t.then == nil { ShieldSign(s: s, height: 29) }
                     Text(t.stale ? "last \(far)" : far).font(Look.din(t.stale ? 25 : 29)).foregroundStyle(t.stale ? AnyShapeStyle(Look.quiet) : AnyShapeStyle(.foreground))
-                    if hot, let n = t.then { Text("then").font(Look.din(24)).padding(.leading, 5); Arrow(Move(n).kind, height: 27) }          // after the distance, which belongs to the first turn
+                    if hot, let n = t.then { Text("then").font(Look.din(24)).padding(.leading, 5); Arrow(Move(n), height: 27) }          // after the distance, which belongs to the first turn
                 }.frame(height: 34)
             }
         }.lineLimit(1).padding(.horizontal, 12)
@@ -248,7 +248,7 @@ public struct FloatCard: View {
     private var tight: Bool { size.height < 130 }                  // the opened strip has less height than the lock screen
     private var named: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 9) { Arrow(move.kind, height: 38); if let s = move.shield { ShieldSign(s: s, height: 32) }; Text(move.title).font(Look.din(26)).lineLimit(1).minimumScaleFactor(0.65); Spacer(minLength: 0); if wide, hot, let n = t.then { Text("then").font(Look.din(22)); Arrow(Move(n).kind, height: 28) } }.padding(.horizontal, 12).frame(height: tight ? 42 : 52)
+            HStack(spacing: 9) { Arrow(move, height: 38); if let s = move.shield { ShieldSign(s: s, height: 32) }; Text(move.title).font(Look.din(26)).lineLimit(1).minimumScaleFactor(0.65); Spacer(minLength: 0); if wide, hot, let n = t.then { Text("then").font(Look.din(22)); Arrow(Move(n), height: 28) } }.padding(.horizontal, 12).frame(height: tight ? 42 : 52)
             Rectangle().fill(hot ? .black : .white).frame(height: 2)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 if t.stale { Text("No GPS").font(Look.din(44)); Spacer(minLength: 0) }

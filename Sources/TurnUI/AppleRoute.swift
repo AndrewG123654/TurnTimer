@@ -14,8 +14,11 @@ public enum AppleRoute {
     static func points(_ l: MKPolyline) -> [Point] {
         (0..<l.pointCount).map { let c = l.points()[$0].coordinate; return Point(c.latitude, c.longitude) }
     }
-    static func isFreeway(_ road: String) -> Bool {
-        road.range(of: #"\b(I|US|CA|SR)-\d+|Fwy|Freeway"#, options: .regularExpression) != nil
+    /// Goes by the road you get on, not the one it leads toward. Turning a corner onto CA-1 is a street; merging onto CA-110 isn't.
+    public static func isFreeway(_ s: String) -> Bool {
+        let road = s.replacingOccurrences(of: #"\stowards?\s.*"#, with: "", options: .regularExpression)
+        func has(_ p: String) -> Bool { road.range(of: p, options: .regularExpression) != nil }
+        return has(#"\bI-\d+|\b(Fwy|Freeway)\b"#) || has(#"\b(US|CA|SR)-\d+"#) && (has(#"\b([Mm]erge|[Rr]amp|[Ee]xit)\b"#) || ![.left, .right, .uturn, .roundabout].contains(Move(s).kind))
     }
 
     /// The route right away. Stretch times start as a share of the trip; `time` gets the real ones.
