@@ -27,6 +27,15 @@ public enum AppleRoute {
 
     /// The route right away. Stretch times start as a share of the trip; `time` gets the real ones.
     @MainActor public static func find(_ name: String, _ a: Point, _ b: Point) async throws -> Route { try await choices(name, a, b, all: false)[0] }
+    /// Asks Apple once more if the first try fails for a passing reason, such as a second without signal.
+    /// "There's nothing there" and "you're asking too often" are real answers, so those go straight back.
+    @MainActor public static func patiently<T>(_ ask: () async throws -> T) async throws -> T {
+        do { return try await ask() } catch {
+            let code = (error as? MKError)?.code
+            guard code != .placemarkNotFound, code != .directionsNotFound, code != .loadingThrottled, !Task.isCancelled else { throw error }
+            try await Task.sleep(for: .seconds(1)); return try await ask()
+        }
+    }
     /// Up to three ways to go, Apple's favorite first.
     @MainActor public static func choices(_ name: String, _ a: Point, _ b: Point, all: Bool = true) async throws -> [Route] {
         let found = try await ask(a, b, all: all).calculate().routes.prefix(3).compactMap { try? route(name, $0) }

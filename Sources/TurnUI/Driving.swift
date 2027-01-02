@@ -231,7 +231,7 @@ enum Testing {
             defer { if asked == mine { busy = false } }
             do {
                 if engine == nil {                                  // a new trip: show the ways to go
-                    let all = try await AppleRoute.choices(g.name, p, g.point)
+                    let all = try await AppleRoute.patiently { try await AppleRoute.choices(g.name, p, g.point) }
                     guard asked == mine else { return }        // stopped or changed while waiting
                     choices = all.sorted { ($0.trip / 60).rounded() < ($1.trip / 60).rounded() }; gps.stopUpdatingLocation()       // no need for GPS while choosing
                     if let w = same { same = nil; if let n = choices.firstIndex(where: { $0.way == w }) { choose(n, back: true) } }          // your road isn't offered any more: you pick

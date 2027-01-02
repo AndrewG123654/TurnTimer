@@ -83,6 +83,17 @@ Project AndrewG123654/TurnTimer, public only while building (private builds hit 
 - `.build/release/TurnTimerApp --demo` (the app on the Mac)
 Code: `TurnCore` counts, `TurnUI` is the screens, map and GPS, `TurnTimerApp` starts it, `turnsim` tests it.
 
+## Real roads (Jan 2 2027, `turnsim roads`, `read`, `stress 1 4 show`, `times 0 7`)
+`roads` saves 22 real Apple routes (tunnels, rotaries, hairpins, parkways) in `roads/`, which stays on this Mac. `stress` drives them all with good and bad GPS and then drives straight past every turn. What it led to:
+- The trip ends at "Prepare to park your car". Apple adds the walk from the lot after it.
+- East Coast and Texas freeways count as freeways, one road name per sign, "On your left" at the end, and spoken names for RT, IH, Expwy and the rest.
+- GPS lost before a turn: the turn is still said once, going by the last speed.
+- Hairpins: after lost GPS the way the car faces picks the right side.
+- A stretch Apple times the long way around is asked again with one end moved 30 m.
+- Search and the first route try once more before showing an error.
+
+Simulated, runs 1 to 4: 0 wrong turns, 0 wrong places, every missed turn noticed (5.5 s on average), and 10 of 1,392 turns with no warning, all with bad GPS.
+
 ## Reviews of Jan 1 2027
 Three fresh reviews, about 30 findings. Fixed, each with a check where a check is possible:
 - Arriving: turning in to park within 150 m of the end counts as arrived. If you then drive on, it takes it back.
