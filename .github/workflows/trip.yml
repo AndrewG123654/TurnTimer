@@ -20,7 +20,7 @@ jobs:
           xcrun simctl bootstatus $D -b > /dev/null
           (for n in $(seq 1 60); do sleep 5; xcrun simctl io $D screenshot /tmp/tt-shots/sim-$(printf %02d $n).png > /dev/null 2>&1; done) &
           # How busy the app and the whole cloud Mac are, and what the app is doing whenever it's busy: a frozen app or only a slow computer?
-          (while sleep 5; do P=$(pgrep -f "TurnTimer.app/TurnTimer" | head -1); echo "$(date +%T) app $(ps -o %cpu= -p ${P:-0} 2>/dev/null) load $(sysctl -n vm.loadavg) | $(ps -Aro %cpu=,comm= | head -3 | awk '{n=split($NF,a,"/"); printf "%s %s, ", $1, a[n]}')" >> /tmp/tt-shots/busy.txt
+          (while sleep 5; do P=$(pgrep -f "TurnTimer.app/TurnTimer" | head -1); N=$(curl -s -m 4 -o /dev/null -w "%{http_code}" https://www.apple.com/library/test/success.html); echo "$(date +%T) internet $N app $(ps -o %cpu= -p ${P:-0} 2>/dev/null) load $(sysctl -n vm.loadavg) | $(ps -Aro %cpu=,comm= | head -3 | awk '{n=split($NF,a,"/"); printf "%s %s, ", $1, a[n]}')" >> /tmp/tt-shots/busy.txt
             if [ -n "$P" ] && [ "$(ps -o %cpu= -p $P | cut -d. -f1 | tr -d ' ')" -gt 70 ] && [ $(ls /tmp/tt-shots | grep -c stack) -lt 6 ]; then sample $P 2 -file /tmp/tt-shots/stack-$(date +%H%M%S).txt > /dev/null 2>&1; fi; done) &
           python3 iphone/Tests/drive.py $D > /tmp/tt-shots/gps.txt 2>&1 &
           xcodebuild $B -destination "id=$D" test-without-building > /tmp/test.txt 2>&1 && R=0 || R=$?
