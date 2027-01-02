@@ -18,7 +18,7 @@ final class Trip: XCTestCase {
         app.launchArguments = ["--demo", "--slow"]; app.launch(); rest(10)
         let menu = app.buttons["Sign size and voice"]; XCTAssert(menu.waitForExistence(timeout: 10)); menu.tap(); rest(2); shot("f4-menu")
         let top = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Locked'")).firstMatch
-        if top.exists { top.tap(); rest(2); XCUIDevice.shared.press(.home); rest(12); shot("f5-top"); rest(10); shot("f6-top-later") }
+        if top.exists { top.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap(); rest(2); XCUIDevice.shared.press(.home); rest(12); shot("f5-top"); rest(10); shot("f6-top-later") }
         app.terminate()
     }
 

@@ -9,10 +9,10 @@ struct Arrow: View {
     init(_ m: Move, height: Double) { kind = m.kind; around = m.around; self.height = height }
 
     private static func p(_ x: Double, _ y: Double) -> CGPoint { .init(x: x, y: y) }
-    private static func road(_ make: (inout Path) -> Void) -> Path { var a = Path(); make(&a); return a.strokedPath(.init(lineWidth: 16, lineCap: .butt, lineJoin: .round)) }
-    private static func head(_ x: Double, _ y: Double, _ degrees: Double) -> Path {
+    private static func road(_ width: Double = 16, _ make: (inout Path) -> Void) -> Path { var a = Path(); make(&a); return a.strokedPath(.init(lineWidth: width, lineCap: .butt, lineJoin: .round)) }
+    private static func head(_ x: Double, _ y: Double, _ degrees: Double, _ size: Double = 1) -> Path {
         var a = Path(); a.move(to: p(0, -31)); a.addLine(to: p(27, 7)); a.addLine(to: p(-27, 7)); a.closeSubpath()
-        return a.applying(CGAffineTransform(translationX: x, y: y).rotated(by: degrees * .pi / 180))
+        return a.applying(CGAffineTransform(translationX: x, y: y).rotated(by: degrees * .pi / 180).scaledBy(x: size, y: size))
     }
     /// Drawn for a right turn, then flipped for a left.
     private static func draw(_ kind: Move.Kind) -> (solid: [Path], faint: [Path]) {
@@ -30,8 +30,8 @@ struct Arrow: View {
         case .uturn:
             return ([road { $0.move(to: p(74, 96)); $0.addLine(to: p(74, 40)); $0.addArc(center: p(51, 40), radius: 23, startAngle: .degrees(0), endAngle: .degrees(180), clockwise: true); $0.addLine(to: p(28, 62)) }, head(28, 60, 180)], [])
         case .roundabout:                                        // in at the bottom, then around the way American traffic goes
-            return ([road { $0.move(to: p(50, 97)); $0.addLine(to: p(50, 70)) }, road { $0.addArc(center: p(50, 40), radius: 32, startAngle: .degrees(90), endAngle: .degrees(215), clockwise: true) }, head(21, 30, 205)],
-                    [road { $0.addArc(center: p(50, 40), radius: 32, startAngle: .degrees(90), endAngle: .degrees(190), clockwise: false) }])
+            return ([road(14) { $0.move(to: p(50, 97)); $0.addLine(to: p(50, 76)) }, road(12) { $0.addArc(center: p(50, 42), radius: 36, startAngle: .degrees(90), endAngle: .degrees(212), clockwise: true) }, head(17, 30, 202, 0.68)],
+                    [road(12) { $0.addArc(center: p(50, 42), radius: 36, startAngle: .degrees(90), endAngle: .degrees(160), clockwise: false) }])
         case .straight: return ([road { $0.move(to: p(50, 96)); $0.addLine(to: p(50, 36)) }, head(50, 36, 0)], [])
         case .arrive:
             var pin = Path(); pin.addArc(center: p(50, 37), radius: 30, startAngle: .degrees(150), endAngle: .degrees(30), clockwise: false); pin.addLine(to: p(50, 96)); pin.closeSubpath()
@@ -47,7 +47,7 @@ struct Arrow: View {
         ZStack {
             d.faint.reduce(Path()) { $0.union($1) }.subtracting(solid).applying(place).opacity(0.34)
             solid.applying(place)
-            if let n = around { Text("\(n)").font(Look.din(height * 0.46)).position(x: (50 - box.minX) * k, y: 40 * k) }
+            if let n = around { Text("\(n)").font(Look.din(height * 0.5)).fixedSize().position(x: (54 - box.minX) * k, y: 42 * k) }
         }.frame(width: box.width * k, height: height)
     }
 }
