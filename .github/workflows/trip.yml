@@ -19,11 +19,14 @@ jobs:
           xcodebuild $B -destination "id=$D" build-for-testing > /tmp/build.txt 2>&1 || { grep -E "error" /tmp/build.txt; exit 1; }
           xcrun simctl bootstatus $D -b > /dev/null
           (for n in $(seq 1 60); do sleep 5; xcrun simctl io $D screenshot /tmp/tt-shots/sim-$(printf %02d $n).png > /dev/null 2>&1; done) &
+          # How busy the app and the whole cloud Mac are, and what the app is doing whenever it's busy: a frozen app or only a slow computer?
+          (while sleep 5; do P=$(pgrep -f "TurnTimer.app/TurnTimer" | head -1); echo "$(date +%T) app $(ps -o %cpu= -p ${P:-0} 2>/dev/null) load $(sysctl -n vm.loadavg) | $(ps -Aro %cpu=,comm= | head -3 | awk '{n=split($NF,a,"/"); printf "%s %s, ", $1, a[n]}')" >> /tmp/tt-shots/busy.txt
+            if [ -n "$P" ] && [ "$(ps -o %cpu= -p $P | cut -d. -f1 | tr -d ' ')" -gt 70 ] && [ $(ls /tmp/tt-shots | grep -c stack) -lt 6 ]; then sample $P 2 -file /tmp/tt-shots/stack-$(date +%H%M%S).txt > /dev/null 2>&1; fi; done) &
           python3 iphone/Tests/drive.py $D > /tmp/tt-shots/gps.txt 2>&1 &
           xcodebuild $B -destination "id=$D" test-without-building > /tmp/test.txt 2>&1 && R=0 || R=$?
           grep -E "error|passed|failed" /tmp/test.txt | head -20 || true
           cp /tmp/turntimer-log.txt /tmp/tt-shots/ 2>/dev/null || true; cp ~/Library/Logs/DiagnosticReports/*TurnTimer* /tmp/tt-shots/ 2>/dev/null || true
-          cat /tmp/tt-shots/gps.txt /tmp/turntimer-log.txt; exit $R
+          cp /tmp/test.txt /tmp/tt-shots/robot.txt; cat /tmp/tt-shots/busy.txt /tmp/tt-shots/gps.txt /tmp/turntimer-log.txt; exit $R
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: "trip-${{ strategy.job-index }}", path: /tmp/tt-shots, retention-days: 7 }
